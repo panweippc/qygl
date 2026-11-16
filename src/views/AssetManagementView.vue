@@ -7,8 +7,8 @@
         <div class="logo-glow"></div>
       </div>
       <nav class="nav">
-        <router-link to="/asset-management" class="nav-item active">资产管理</router-link>
-        <button class="nav-item logout-btn" @click="handleBack">返回</button>
+        <router-link to="/asset-management" class="nav-item active"><span class="nav-icon">📦</span>资产管理</router-link>
+        <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
       </nav>
     </header>
 
@@ -1444,12 +1444,12 @@ const handleCurrentChange = (c: number) => { currentPage.value = c; loadAssets()
 .logo-text { font-size:1.5rem; font-weight:bold; color:#333; text-shadow:0 0 10px rgba(30,90,168,0.3); }
 .logo-glow { position:absolute; top:-50%; left:-20%; width:140%; height:200%; background:linear-gradient(45deg, transparent, rgba(30,90,168,0.3), transparent); filter:blur(20px); animation:glow 3s ease-in-out infinite; }
 @keyframes glow { 0%,100%{opacity:0.3} 50%{opacity:0.6} }
-.nav { display:flex; gap:1rem; align-items:center; justify-content:flex-end; width:100%; max-width:400px; }
-.nav-item { color:rgba(51,51,51,0.8); text-decoration:none; padding:0.5rem 1rem; border-radius:6px; transition:all 0.3s ease; position:relative; overflow:hidden; border:none; background:none; cursor:pointer; font-size:14px; font-weight:500; }
+.nav { display:flex; gap:1rem; align-items:center; justify-content:flex-end; width:100%; max-width:720px; }
+.nav-item { white-space:nowrap; flex-shrink:0; color:rgba(51,51,51,0.8); text-decoration:none; padding:0.5rem 1rem; border-radius:6px; transition:all 0.3s ease; position:relative; overflow:hidden; border:none; background:none; cursor:pointer; font-size:14px; font-weight:500; }
 .nav-item::before { content:''; position:absolute; top:0; left:-100%; width:100%; height:100%; background:linear-gradient(90deg, transparent, rgba(30,90,168,0.2), transparent); transition:left 0.3s ease; }
 .nav-item:hover::before, .nav-item.active::before { left:100%; }
 .nav-item:hover, .nav-item.active { color:#333; background:rgba(30,90,168,0.2); box-shadow:0 0 15px rgba(30,90,168,0.3); }
-.logout-btn { background:rgba(244,67,54,0.1); color:#f44336; border:1px solid rgba(244,67,54,0.3); border-radius:6px; padding:0.5rem 1rem; cursor:pointer; transition:all 0.3s ease; position:relative; overflow:hidden; font-size:14px; font-weight:500; }
+.logout-btn { white-space:nowrap; flex-shrink:0; background:rgba(244,67,54,0.1); color:#f44336; border:1px solid rgba(244,67,54,0.3); border-radius:6px; padding:0.5rem 1rem; cursor:pointer; transition:all 0.3s ease; position:relative; overflow:hidden; font-size:14px; font-weight:500; }
 .logout-btn::before { content:''; position:absolute; top:0; left:-100%; width:100%; height:100%; background:linear-gradient(90deg, transparent, rgba(244,67,54,0.2), transparent); transition:left 0.3s ease; }
 .logout-btn:hover::before { left:100%; }
 .logout-btn:hover { background:rgba(244,67,54,0.2); box-shadow:0 0 15px rgba(244,67,54,0.2); }
@@ -1529,4 +1529,8 @@ const handleCurrentChange = (c: number) => { currentPage.value = c; loadAssets()
 .compare-bar { display:flex; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
 .compare-head { display:none; }
 .compare-col-label { font-size:13px; color:#555; }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

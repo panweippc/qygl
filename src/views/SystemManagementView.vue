@@ -6,8 +6,8 @@
         <div class="logo-glow"></div>
       </div>
       <nav class="nav">
-        <router-link to="/" class="nav-item">首页</router-link>
-        <button class="nav-item logout-btn" @click="handleBack">返回</button>
+        <router-link to="/" class="nav-item"><span class="nav-icon">🏠</span>首页</router-link>
+        <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
       </nav>
     </header>
 
@@ -98,10 +98,10 @@ function handleAssignPermissions(role: any) {
 .logo-glow { position: absolute; width: 40px; height: 40px; background: radial-gradient(circle, rgba(102,126,234,0.3), transparent); border-radius: 50%; top: -5px; left: -10px; animation: glow 3s ease-in-out infinite; }
 @keyframes glow { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 .nav { display: flex; align-items: center; gap: 8px; }
-.nav-item { color: rgba(255,255,255,0.8); text-decoration: none; padding: 8px 16px; border-radius: 8px; font-size: 14px; transition: all 0.3s; cursor: pointer; background: none; border: none; font-family: inherit; }
+.nav-item { white-space:nowrap; flex-shrink:0; color: rgba(255,255,255,0.8); text-decoration: none; padding: 8px 16px; border-radius: 8px; font-size: 14px; transition: all 0.3s; cursor: pointer; background: none; border: none; font-family: inherit; }
 .nav-item:hover { background: rgba(255,255,255,0.1); color: #fff; }
 .nav-item.active { background: rgba(102,126,234,0.3); color: #667eea; }
-.logout-btn { background: rgba(255,77,79,0.15) !important; color: #ff4d4f !important; }
+.logout-btn { white-space:nowrap; flex-shrink:0; background: rgba(255,77,79,0.15) !important; color: #ff4d4f !important; }
 .main-content { flex: 1; padding: 24px 40px; max-width: 1400px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .content-wrapper { animation: fadeIn 0.3s ease; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
@@ -117,4 +117,8 @@ function handleAssignPermissions(role: any) {
 .tab-icon { font-size: 18px; }
 .tab-content { padding: 24px; }
 .footer { text-align: center; padding: 16px; color: #999; font-size: 12px; }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

@@ -3,13 +3,13 @@
     <!-- 顶部导航 -->
     <header class="header">
       <div class="logo">
-        <span class="logo-text">宏友软件</span>
+        <span class="logo-text">宏友智慧办公平台</span>
         <div class="logo-glow"></div>
       </div>
       <nav class="nav">
-        <router-link to="/" class="nav-item">首页</router-link>
-        <router-link to="/oa-office" class="nav-item">审批中心</router-link>
-        <button class="nav-item logout-btn" @click="handleBack">返回</button>
+        <router-link to="/" class="nav-item"><span class="nav-icon">🏠</span>首页</router-link>
+        <router-link to="/oa-office" class="nav-item"><span class="nav-icon">📋</span>审批中心</router-link>
+        <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
       </nav>
     </header>
 
@@ -238,10 +238,10 @@ const handleBack = () => {
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  max-width: 600px;
+  max-width: 720px;
 }
 
-.nav-item {
+.nav-item { white-space:nowrap; flex-shrink:0;
   color: rgba(51, 51, 51, 0.8);
   text-decoration: none;
   padding: 0.5rem 1rem;
@@ -279,7 +279,7 @@ const handleBack = () => {
   box-shadow: 0 0 15px rgba(30, 90, 168, 0.3);
 }
 
-.logout-btn {
+.logout-btn { white-space:nowrap; flex-shrink:0;
   background: rgba(244, 67, 54, 0.1);
   color: #d32f2f;
   border: 1px solid rgba(244, 67, 54, 0.3);
@@ -475,4 +475,8 @@ const handleBack = () => {
   50% { background-position: 100% 50%; }
   100% { background-position: 0% 50%; }
 }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

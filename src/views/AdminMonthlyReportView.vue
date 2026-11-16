@@ -7,9 +7,9 @@
         <div class="logo-glow"></div>
       </div>
       <nav class="nav">
-        <router-link to="/system" class="nav-item">系统管理</router-link>
-        <router-link to="/admin-monthly-report" class="nav-item active">管理员月报</router-link>
-        <button class="nav-item logout-btn" @click="handleBack">返回</button>
+        <router-link to="/system" class="nav-item"><span class="nav-icon">⚙</span>系统管理</router-link>
+        <router-link to="/admin-monthly-report" class="nav-item active"><span class="nav-icon">📊</span>管理员月报</router-link>
+        <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
       </nav>
     </header>
 
@@ -509,10 +509,10 @@ const previewFile = (file: any) => {
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  max-width: 500px;
+  max-width: 720px;
 }
 
-.nav-item {
+.nav-item { white-space:nowrap; flex-shrink:0;
   color: rgba(51, 51, 51, 0.8);
   text-decoration: none;
   padding: 0.5rem 1rem;
@@ -550,7 +550,7 @@ const previewFile = (file: any) => {
   box-shadow: 0 0 15px rgba(30, 90, 168, 0.3);
 }
 
-.logout-btn {
+.logout-btn { white-space:nowrap; flex-shrink:0;
   background: rgba(244, 67, 54, 0.1);
   color: #d32f2f;
   border: 1px solid rgba(244, 67, 54, 0.3);
@@ -1080,4 +1080,8 @@ const previewFile = (file: any) => {
 .preview-dialog .el-dialog__body::-webkit-scrollbar-thumb:hover {
   background: rgba(30, 90, 168, 0.7);
 }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

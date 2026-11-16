@@ -6,11 +6,11 @@
     </div>
     <nav class="nav">
       <router-link to="/" class="nav-item">
-        <span>首页</span>
+        <span class="nav-icon">🏠</span><span>首页</span>
         <div class="nav-item-indicator"></div>
       </router-link>
       <router-link to="/message-center" class="nav-item notification-btn">
-        <span class="bell-icon">🔔</span>
+        <span class="bell-icon">🔔</span><span class="nav-label">消息</span>
         <span v-if="unreadCount > 0" class="badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
         <div class="nav-item-indicator"></div>
       </router-link>
@@ -357,10 +357,10 @@ onUnmounted(() => {
   align-items: center;
   justify-content: flex-end;
   width: 100%;
-  max-width: 500px;
+  max-width: 720px;
 }
 
-.nav-item {
+.nav-item { white-space:nowrap; flex-shrink:0;
   color: rgba(51, 51, 51, 0.8);
   text-decoration: none;
   padding: 0.5rem 1rem;
@@ -490,4 +490,8 @@ onUnmounted(() => {
   .header { padding: 0 0.8rem; }
   .logo-text { font-size: 1.2rem; }
 }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

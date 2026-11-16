@@ -1,17 +1,17 @@
 <template>
   <header class="header">
     <div class="logo">
-      <span class="logo-text">宏友软件</span>
+      <span class="logo-text">宏友智慧办公平台</span>
       <div class="logo-glow"></div>
     </div>
     <nav class="nav">
-      <router-link to="/" class="nav-item">首页</router-link>
+      <router-link to="/" class="nav-item"><span class="nav-icon">🏠</span>首页</router-link>
       <span v-if="title" class="nav-item nav-current active">{{ title }}</span>
       <span v-if="$slots.actions" class="nav-actions"><slot name="actions" /></span>
       <button type="button" class="nav-item recycle-btn" @click="openRecycleBin" title="回收站：恢复近 30 天删除的记录">
         <span class="recycle-icon">♻</span><span>回收站</span>
       </button>
-      <button class="nav-item logout-btn" @click="handleBack">返回</button>
+      <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
     </nav>
   </header>
 </template>
@@ -22,7 +22,7 @@ import { useRecycleBin } from '../composables/useRecycleBin'
 
 /**
  * 全站统一两级头部（与审批中心 OAWorkflowView 头部一致）
- * 结构：宏友软件 ｜ 首页 · 当前页(高亮) · [自定义操作] · 返回
+ * 结构：宏友智慧办公平台 ｜ 首页 · 当前页(高亮) · [自定义操作] · 返回
  */
 const props = withDefaults(defineProps<{
   /** 中间高亮的当前页名称 */
@@ -107,7 +107,7 @@ const handleBack = () => {
   max-width: 760px;
   flex-wrap: wrap;
 }
-.nav-item {
+.nav-item { white-space:nowrap; flex-shrink:0;
   color: rgba(51, 51, 51, 0.8);
   text-decoration: none;
   padding: 0.5rem 1rem;
@@ -146,7 +146,7 @@ const handleBack = () => {
 }
 .recycle-btn:hover { background: rgba(30, 90, 168, 0.16); color: #17487f; }
 .recycle-icon { font-size: 15px; line-height: 1; }
-.logout-btn {
+.logout-btn { white-space:nowrap; flex-shrink:0;
   background: rgba(244, 67, 54, 0.1);
   color: #d32f2f;
   border: 1px solid rgba(244, 67, 54, 0.3);
@@ -163,4 +163,8 @@ const handleBack = () => {
   .header { padding: 0 1rem; }
   .nav { max-width: none; }
 }
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>

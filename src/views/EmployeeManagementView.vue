@@ -16,9 +16,9 @@
 
       <nav class="nav">
 
-        <router-link to="/employee-management" class="nav-item active">员工管理</router-link>
+        <router-link to="/employee-management" class="nav-item active"><span class="nav-icon">👥</span>员工管理</router-link>
 
-        <button class="nav-item logout-btn" @click="handleBack">返回</button>
+        <button class="nav-item logout-btn" @click="handleBack"><span class="nav-icon">↩</span>返回</button>
 
       </nav>
 
@@ -2034,13 +2034,13 @@ import * as XLSX from 'xlsx'
 
   width: 100%;
 
-  max-width: 400px;
+  max-width: 720px;
 
 }
 
 
 
-.nav-item {
+.nav-item { white-space:nowrap; flex-shrink:0;
 
   color: rgba(51, 51, 51, 0.8);
 
@@ -2106,7 +2106,7 @@ import * as XLSX from 'xlsx'
 
 
 
-.logout-btn {
+.logout-btn { white-space:nowrap; flex-shrink:0;
 
   background: rgba(244, 67, 54, 0.1);
 
@@ -2838,5 +2838,9 @@ import * as XLSX from 'xlsx'
 
 }
 
+
+/* 全站顶栏统一：图标+文字横排 */
+.nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
+.nav-label { margin-left:2px; }
 </style>
 
