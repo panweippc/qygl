@@ -410,6 +410,8 @@ const uploadFile = async (file: any): Promise<{name: string, url: string, type: 
   if (file.raw) {
     const formData = new FormData()
     formData.append('file', file.raw, file.name)
+    // 月报附件属 OA 业务附件，标记为非资料中心上传，避免被分类权限拦截
+    formData.append('attachment', '1')
     const userId = getCurrentUserId()
     if (userId) formData.append('uploaderId', String(userId))
     const response = await fetch('/api/upload', { method: 'POST', body: formData })

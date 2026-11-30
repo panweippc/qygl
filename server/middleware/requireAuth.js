@@ -8,7 +8,8 @@ const PUBLIC_PATHS = [
   { method: 'GET', path: '/captcha' },
   { method: 'GET', path: '/public/announcements', prefix: true },
   { method: 'GET', path: '/public/overview' },
-  { method: 'GET', path: '/public/admin-contact' }
+  { method: 'GET', path: '/public/admin-contact' },
+  { method: 'GET', path: '/public/holidays' }
 ];
 
 const isPublic = (method, path) => PUBLIC_PATHS.some(p => {

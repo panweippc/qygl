@@ -398,4 +398,27 @@ router.get('/public/admin-contact', async (req, res) => {
   }
 });
 
+// 公开接口：登录页假期倒计时配置（从 server/config/holidays.json 读取，运维每年更新即可，无需改代码）
+// 每次请求读文件（配置体积很小），保证改完 JSON 即时生效；文件缺失/格式错误时返回空数组，前端有内置兜底。
+router.get('/public/holidays', async (req, res) => {
+  try {
+    const { fileURLToPath } = await import('url');
+    const pathModule = await import('path');
+    const fsPromises = await import('fs/promises');
+    const here = pathModule.dirname(fileURLToPath(import.meta.url));
+    const cfgPath = pathModule.join(here, '..', 'config', 'holidays.json');
+    const raw = await fsPromises.readFile(cfgPath, 'utf-8');
+    const cfg = JSON.parse(raw);
+    const list = Array.isArray(cfg.holidays) ? cfg.holidays : [];
+    // 只回传白名单字段，避免配置文件里其它说明字段外泄
+    const holidays = list
+      .filter(h => h && typeof h.name === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(h.start) && /^\d{4}-\d{2}-\d{2}$/.test(h.end))
+      .map(h => ({ name: h.name, start: h.start, end: h.end }));
+    res.json({ success: true, data: holidays });
+  } catch (error) {
+    // 配置读取失败不影响登录，前端回退内置兜底
+    res.json({ success: true, data: [] });
+  }
+});
+
 export default router;

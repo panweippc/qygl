@@ -88,6 +88,8 @@ async function onFileChange(e: Event) {
 async function uploadFile(file: File): Promise<{ name: string; url: string; type: string; size: number }> {
   const formData = new FormData()
   formData.append('file', file)
+  // 月报附件属 OA 业务附件，标记为非资料中心上传，避免被分类权限拦截
+  formData.append('attachment', '1')
   const userId = localStorage.getItem('userId')
   if (userId) formData.append('uploaderId', userId)
   try {

@@ -201,9 +201,13 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
     const { pool } = req.app.locals;
 
     // 资料中心权限：管理员全权；分类创建人可写；共享分类所有登录用户可写；未分类仅管理员可传。
-    // 统一走 canManageCategoryContent，避免与 files.js/knowledge.js 的权限口径脱节（含共享分类短路）。
+    // OA 附件上传（报销/请假/招待/出差/协同等）额外带 attachment=1 且不指定分类：
+    // 所有已登录用户均可上传，避免把资料中心的分类权限误用到业务附件上。
+    // 资料中心上传不带该标志，继续走 canManageCategoryContent 原权限校验（含共享分类短路）。
+    // 注意：本路由在全局 requireAuth 之后，匿名请求不会进入这里。
     const categoryId = req.body.categoryId || null;
-    if (!(await canManageCategoryContent(pool, req, categoryId))) {
+    const isOaAttachment = String(req.body.attachment || '') === '1';
+    if (!isOaAttachment && !(await canManageCategoryContent(pool, req, categoryId))) {
       files.forEach(f => { try { fs.unlinkSync(path.join(__dirname, '../../uploads', f.filename)); } catch (e) {} });
       return res.status(403).json({ success: false, message: !categoryId ? '仅分类创建人或管理员可上传文件（请先选择可编辑的资料分类）' : '仅分类创建人、共享分类成员或管理员可向该分类上传文件' });
     }

@@ -569,7 +569,8 @@ const submitForm = async () => {
         }
       } catch (error: any) {
         console.error('提交错误:', error)
-        ElMessage.error(error.message || '提交失败')
+        const msg = error?.response?.data?.message || error?.message || '提交失败'
+        ElMessage.error(msg)
       } finally {
         submitting.value = false
       }

@@ -1110,13 +1110,20 @@ export const getHomeApprovalSummary = async (): Promise<ApiResponse<HomeApproval
 export const uploadAttachmentFiles = async (files: File[], uploaderId?: number): Promise<{ success: boolean; data: { name: string; url: string; size: number }[]; message?: string }> => {
   const formData = new FormData();
   files.forEach(f => formData.append('file', f));
+  // OA 业务附件（报销/请假/招待/出差/协同等）统一标记，避免被资料中心的分类权限拦截
+  formData.append('attachment', '1');
   if (uploaderId) {
     formData.append('uploaderId', String(uploaderId));
   }
-  const response = await api.post('/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  });
-  return response.data;
+  try {
+    const response = await api.post('/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return response.data;
+  } catch (error: any) {
+    // 回传后端中文原因，避免各页面只显示 axios 的英文错误串
+    return { success: false, data: [], message: error?.response?.data?.message || error?.message || '附件上传失败' };
+  }
 };
 
 // 解析attachments字段（JSON字符串或空）为附件数组

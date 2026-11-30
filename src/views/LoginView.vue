@@ -172,6 +172,7 @@
             :class="{ 'input-active': activeInput === 'username' }"
             @focus="activeInput = 'username'"
             @blur="activeInput = ''"
+            @keyup.enter="handleEnter"
             :validate-event="false"
           />
         </el-form-item>
@@ -189,6 +190,7 @@
             :class="{ 'input-active': activeInput === 'password' }"
             @focus="activeInput = 'password'"
             @blur="activeInput = ''"
+            @keyup.enter="handleEnter"
             show-password
             :validate-event="false"
           />
@@ -204,6 +206,7 @@
               :class="{ 'input-active': activeInput === 'captcha' }"
               @focus="activeInput = 'captcha'"
               @blur="activeInput = ''"
+              @keyup.enter="handleEnter"
               :validate-event="false"
             />
             <div class="captcha-box">
@@ -260,6 +263,7 @@ import { io, Socket } from 'socket.io-client'
 import { reinitSocket } from '../services/socket'
 import { startIdleDetector } from '../utils/idle-detector'
 import { useNotificationStore } from '../stores/notifications'
+import { getLunarFestivals } from '../utils/lunarFestival'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
@@ -299,12 +303,8 @@ const FIXED_FESTIVALS = [
   { m: 6, d: 1, name: '儿童节' }, { m: 9, d: 10, name: '教师节' }, { m: 10, d: 1, name: '国庆节' },
   { m: 12, d: 1, name: '艾滋病日' },
 ]
-// 主要农历节日静态表（如需更多年份，按农历公历对照续表即可）
-const LUNAR_FESTIVALS = [
-  { y: 2026, m: 2, d: 17, name: '春节' }, { y: 2026, m: 6, d: 19, name: '端午节' }, { y: 2026, m: 9, d: 25, name: '中秋节' },
-  { y: 2027, m: 2, d: 6, name: '春节' }, { y: 2027, m: 6, d: 9, name: '端午节' }, { y: 2027, m: 9, d: 15, name: '中秋节' },
-  { y: 2028, m: 1, d: 26, name: '春节' }, { y: 2028, m: 5, d: 29, name: '端午节' }, { y: 2028, m: 10, d: 3, name: '中秋节' },
-]
+// 农历节日：按农历算法动态计算公历日期（1900-2100 永久有效），不再写死到某年就失效
+// 原静态表已移除；2028 端午原写 5-29（有误），算法算得正确的 5-28。
 const FEST_DAY = 24 * 3600 * 1000
 const festivalTip = computed(() => {
   const now = new Date()
@@ -317,7 +317,10 @@ const festivalTip = computed(() => {
       events.push({ date: new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()), label: SOLAR_TERMS[n - 1] })
     }
     for (const f of FIXED_FESTIVALS) events.push({ date: new Date(yy, f.m - 1, f.d), label: f.name })
-    for (const f of LUNAR_FESTIVALS) if (f.y === yy) events.push({ date: new Date(yy, f.m - 1, f.d), label: f.name })
+    for (const f of getLunarFestivals(yy)) {
+      const [ly, lm, ld] = f.date.split('-').map(Number)
+      events.push({ date: new Date(ly, lm - 1, ld), label: f.name })
+    }
   }
   for (const e of events) if (e.date.getTime() === t.getTime()) return `今日 ${e.label}`
   const future = events.filter((e) => e.date.getTime() > t.getTime()).sort((a, b) => a.date.getTime() - b.date.getTime())
@@ -572,11 +575,14 @@ function isRecent(a: any) {
   return Date.now() - t < 7 * 24 * 3600 * 1000
 }
 
-/* ===== 假期倒计时：表内维护下一批假期区间，跨年补新一年即可（合并展示于问候区 dayTips） ===== */
-const HOLIDAYS = [
+/* ===== 假期倒计时：从后端公开接口读取（server/config/holidays.json 维护），前端内置兜底 ===== */
+// 兜底表：仅当接口不可用时使用；正常情况下由 /api/public/holidays 覆盖为服务端配置
+const FALLBACK_HOLIDAYS = [
   { name: '中秋国庆假期', start: '2026-09-25', end: '2026-10-07' },
   { name: '元旦假期', start: '2027-01-01', end: '2027-01-03' },
+  { name: '春节假期', start: '2027-02-05', end: '2027-02-13' },
 ]
+const holidays = ref<{ name: string; start: string; end: string }[]>([...FALLBACK_HOLIDAYS])
 const DAY_MS = 24 * 3600 * 1000
 function dayStart(v: string) {
   const [y, m, d] = String(v).split('-').map(Number)
@@ -585,7 +591,7 @@ function dayStart(v: string) {
 const holidayTip = computed<{ label: string; value: string } | null>(() => {
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  for (const h of HOLIDAYS) {
+  for (const h of holidays.value) {
     const s = dayStart(h.start)
     const e = dayStart(h.end)
     // 假期进行中
@@ -620,6 +626,17 @@ async function loadPublicData() {
       announcements.value = json.data || []
     }
   } catch (e) { /* 公开接口异常不影响登录 */ }
+}
+
+/** 假期倒计时：读取后端公开配置，失败则保留内置兜底表 */
+async function loadHolidays() {
+  try {
+    const resp = await fetch('/api/public/holidays', { cache: 'no-store' })
+    const json = await resp.json()
+    if (json.success && Array.isArray(json.data) && json.data.length) {
+      holidays.value = json.data
+    }
+  } catch (e) { /* 接口异常时保留内置兜底，不影响登录页 */ }
 }
 
 async function openAnnouncement(a: any) {
@@ -676,7 +693,15 @@ const loginRules = {
   ]
 }
 
+// 回车提交：中文输入法选字过程中的回车不算确认（isComposing / keyCode 229），避免误登录
+function handleEnter(e: KeyboardEvent) {
+  if ((e as any).isComposing || e.keyCode === 229) return
+  if (loading.value) return
+  handleLogin()
+}
+
 const handleLogin = async () => {
+  if (loading.value) return
   try {
     // 提交时才触发表单校验，红字提示不会在输入前出现
     const valid = await loginFormRef.value?.validate().catch(() => false)
@@ -752,6 +777,8 @@ onMounted(() => {
   generateCaptcha();
   // 登录页左侧面板数据：动态公告（免鉴权公开接口）
   loadPublicData();
+  // 假期倒计时配置（免鉴权公开接口，失败有兜底）
+  loadHolidays();
   // 真实健康状态 + 天气（免鉴权公开接口）
   loadHealth();
   loadWeather();
