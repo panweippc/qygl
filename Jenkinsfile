@@ -337,9 +337,13 @@ pipeline {
       echo '=== 清理 Jenkins 工作区 ==='
       // deleteDir() 需要 node/FilePath 上下文。声明式 post 在 agent 外执行，
       // 直接调用会抛 MissingContextVariableException，脏工作区残留会让下次 fetch 继续撞
-      // "reference already exists" 死循环。包进 node 后由 agent 接管清理。
-      node {
-        deleteDir()
+      // "reference already exists" 死循环。
+      // 注意：声明式 post 里裸写 `node {}` 会被当 node 指令解析，编译报 "Missing required parameter: label"；
+      // 必须先进 script 块，走脚本式 node 步骤拿回 FilePath 上下文。
+      script {
+        node {
+          deleteDir()
+        }
       }
     }
   }
