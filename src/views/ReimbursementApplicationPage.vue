@@ -224,11 +224,29 @@
                 </el-col>
               </el-row>
 
-              <el-form-item label="其他费用">
-                <el-input v-model.number="segment.otherAmount" type="number" placeholder="请输入其他费用金额">
-                  <template #prefix>¥</template>
-                </el-input>
-              </el-form-item>
+              <el-row :gutter="20">
+                <el-col :span="8">
+                  <el-form-item label="其他费用类型">
+                    <el-select v-model="segment.otherFeeType" filterable clearable placeholder="请选择或搜索费用类型" style="width:100%">
+                      <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
+                        <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
+                      </el-option-group>
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="8">
+                  <el-form-item label="其他费用金额">
+                    <el-input v-model.number="segment.otherAmount" type="number" placeholder="请输入金额">
+                      <template #prefix>¥</template>
+                    </el-input>
+                  </el-form-item>
+                </el-col>
+                <el-col v-if="segment.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE" :span="8">
+                  <el-form-item label="费用说明">
+                    <el-input v-model="segment.otherFeeNote" placeholder="请写明具体费用内容，便于财务审核" />
+                  </el-form-item>
+                </el-col>
+              </el-row>
             </div>
 
             <el-form-item>
@@ -357,6 +375,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, UserFilled, CircleCheck } from '@element-plus/icons-vue'
 import { addReimbursement, getEmployees, uploadAttachmentFiles, getReimbursements, resubmitReimbursement } from '../services/api'
+import { REIMBURSEMENT_FEE_TYPE_GROUPS, REIMBURSEMENT_OTHER_FEE_TYPE } from '../utils/oaWorkflowUtils'
 
 const router = useRouter()
 const route = useRoute()
@@ -389,7 +408,9 @@ const createSegment = () => ({
   allowanceAmount: 0,
   lodgingAmount: 0,
   localTransportAmount: 0,
-  otherAmount: 0
+  otherAmount: 0,
+  otherFeeType: '',
+  otherFeeNote: ''
 })
 
 const form = reactive({
@@ -531,6 +552,13 @@ const submitForm = async () => {
     if (valid) {
       if (totalAmount.value <= 0) {
         ElMessage.warning('合计金额必须大于0')
+        return
+      }
+      const missingNoteIndex = form.detail.segments.findIndex(
+        (seg: any) => seg.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE && !(seg.otherFeeNote || '').trim()
+      )
+      if (missingNoteIndex >= 0) {
+        ElMessage.warning(`第${missingNoteIndex + 1}段选择了「其他」，请填写费用说明`)
         return
       }
       submitting.value = true

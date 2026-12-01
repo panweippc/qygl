@@ -1,3 +1,31 @@
+/**
+ * 报销「其他费用」类型选项。分组 + 可搜索下拉，尽量覆盖常见差旅支出，
+ * 减少申请人被迫选「其他」导致财务看不出费用性质的情况。
+ */
+export const REIMBURSEMENT_FEE_TYPE_GROUPS = [
+  { label: '车辆费用', options: ['油费', '过路费/高速费', '停车费', '车辆维修保养', '洗车费', '充电费', '租车费'] },
+  { label: '交通费用', options: ['火车票', '机票', '长途汽车票', '船票', '市内打车费', '公交/地铁费', '行李托运费'] },
+  { label: '餐饮招待', options: ['餐饮费', '业务招待费', '礼品费'] },
+  { label: '办公行政', options: ['办公用品', '快递/邮寄费', '印刷/文印费', '通信费', '网络费'] },
+  { label: '差旅杂项', options: ['签证/证件费', '保险费', '培训费', '会议费', '资料/材料费', '样品费', '搬运费', '维修费', '检验/验货费', '报关费', '政府规费'] },
+  { label: '其他', options: ['其他（请注明）'] }
+]
+
+/** 选中该项时必须填写费用说明，否则财务无法判断费用性质 */
+export const REIMBURSEMENT_OTHER_FEE_TYPE = '其他（请注明）'
+
+/** 报销单/详情里「其他费用」的展示文本：选了「其他」则显示说明，否则显示类型 */
+const otherFeeCellText = (s: any): string => {
+  const type = String(s?.otherFeeType || '')
+  if (!type) return ''
+  if (type === REIMBURSEMENT_OTHER_FEE_TYPE && s?.otherFeeNote) return String(s.otherFeeNote)
+  return type
+}
+
+const escapeHtmlText = (v: any): string => String(v ?? '').replace(/[&<>"']/g, (c: string) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c] as string))
+
 export const extractRealName = (name: string): string => {
   if (!name) return ''
   const match = name.match(/^emp_(.+?)_\d+$/)
@@ -304,9 +332,13 @@ const buildReimbursementDetailFields = (item: any): Record<string, string> => {
         ? [{ departureDate: d.departureTime || d.departureDate, departureLocation: d.departureLocation, arrivalDate: d.arrivalTime || d.arrivalDate, arrivalLocation: d.arrivalLocation, days: d.allowanceDays }]
         : [])
     if (segs.length > 0) {
-      const lines = segs.map((s: any, i: number) =>
-        `第${i + 1}段：${s.departureDate || s.departureTime || ''} ${s.departureLocation || ''} → ${s.arrivalDate || s.arrivalTime || ''} ${s.arrivalLocation || ''}${s.days ? `（${s.days}天）` : ''}`
-      )
+      const lines = segs.map((s: any, i: number) => {
+        const base = `第${i + 1}段：${s.departureDate || s.departureTime || ''} ${s.departureLocation || ''} → ${s.arrivalDate || s.arrivalTime || ''} ${s.arrivalLocation || ''}${s.days ? `（${s.days}天）` : ''}`
+        const otherAmt = Number(s.otherAmount) || 0
+        if (!otherAmt) return base
+        const label = otherFeeCellText(s) || '其他费用'
+        return `${base}（其他费用：${label} ¥${otherAmt.toFixed(2)}）`
+      })
       extra['行程安排'] = lines.join('\n')
     }
     const pre = d.preBorrowedAmount
@@ -545,28 +577,31 @@ export const exportBusinessTripFormHTML = (row: any, department?: string, employ
 <meta charset="UTF-8">
 <title>出差登记表 #${row.id}</title>
 <style>
-  @page { margin: 10mm; }
+  @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 14px; background: #fff; }
-  .form-wrap { max-width: 750px; margin: 20px auto; border: 2px solid #000; padding: 0; background: #fff; }
+  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 13px; background: #fff; }
+  .form-wrap { width: 100%; margin: 0 auto; border: 1px solid #000; padding: 0; background: #fff; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  td { border: 1px solid #000; padding: 8px 10px; vertical-align: middle; }
+  td { border: 1px solid #000; padding: 5px 6px; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; }
   .company-cell { text-align: center; font-size: 12px; color: #666; padding: 4px; letter-spacing: 2px; border-bottom: none; }
-  .title-cell { text-align: center; font-size: 22px; font-weight: bold; letter-spacing: 8px; padding: 14px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
-  .label { font-weight: bold; white-space: nowrap; width: 90px; background: #f5f5f5; text-align: center; }
-  .reason-cell { min-height: 60px; line-height: 1.8; padding: 12px 10px; }
-  .chk { display: inline-block; margin-right: 12px; }
+  .title-cell { text-align: center; font-size: 18px; font-weight: bold; letter-spacing: 6px; padding: 10px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .label { font-weight: bold; background: #f5f5f5; text-align: center; }
+  .reason-cell { min-height: 44px; line-height: 1.6; padding: 8px 6px; }
+  .chk { display: inline-block; margin-right: 8px; }
   .chk-box { display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 3px; vertical-align: middle; }
   .chk-on .chk-box { background: #333; }
   .chk-on .chk-box::after { content: "✓"; color: #fff; font-size: 10px; line-height: 12px; padding-left: 1px; }
-  .approve-header td { background: #eaeaea; font-weight: bold; text-align: center; padding: 6px 10px; }
+  .approve-header td { background: #eaeaea; font-weight: bold; text-align: center; padding: 4px 6px; }
   .print-hint { text-align: center; margin-top: 10px; font-size: 11px; color: #aaa; }
-  @media print { .print-hint { display: none; } body { padding: 0; } .form-wrap { margin: 0 auto; } }
+  @media print { .print-hint { display: none; } body { margin: 0; padding: 0; } .form-wrap { margin: 0 auto; } }
 </style>
 </head>
 <body>
 <div class="form-wrap">
 <table>
+  <colgroup>
+    <col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%">
+  </colgroup>
   <tr><td colspan="4" class="company-cell">内蒙古宏友软件技术服务有限公司</td></tr>
   <tr><td colspan="4" class="title-cell">出 差 登 记 表</td></tr>
   <tr>
@@ -681,7 +716,7 @@ export const exportBusinessTripFormHTML = (row: any, department?: string, employ
         leaderFinal = null
       }
     }
-    const fmt = (name: string, v: string) => v ? `<div style="display:flex;align-items:baseline;justify-content:space-between;min-height:34px;padding-top:2px;"><span style="color:#c00;font-weight:bold;font-size:15px;">${v}</span>${name ? `<span style="font-size:12px;color:#666;margin-left:6px;">${name}</span>` : ''}</div>` : '　'
+    const fmt = (name: string, v: string) => v ? `<div style="min-height:34px;padding-top:2px;line-height:1.6;"><span style="color:#c00;font-weight:bold;font-size:15px;">${v}</span>${name ? `<span style="font-size:12px;color:#666;margin-left:6px;overflow-wrap:anywhere;">${name}</span>` : ''}</div>` : '　'
     return `
   <tr>
     <td class="label">部门意见</td>
@@ -866,24 +901,27 @@ export const exportEntertainmentFormHTML = (row: any, department?: string, emplo
 <meta charset="UTF-8">
 <title>招待申请表 #${row.id}</title>
 <style>
-  @page { margin: 10mm; }
+  @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 14px; background: #fff; }
-  .form-wrap { max-width: 750px; margin: 20px auto; border: 2px solid #000; padding: 0; background: #fff; }
+  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 13px; background: #fff; }
+  .form-wrap { width: 100%; margin: 0 auto; border: 1px solid #000; padding: 0; background: #fff; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  td { border: 1px solid #000; padding: 8px 10px; vertical-align: middle; }
+  td { border: 1px solid #000; padding: 5px 6px; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; }
   .company-cell { text-align: center; font-size: 12px; color: #666; padding: 4px; letter-spacing: 2px; border-bottom: none; }
-  .title-cell { text-align: center; font-size: 22px; font-weight: bold; letter-spacing: 8px; padding: 14px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
-  .label { font-weight: bold; white-space: nowrap; width: 110px; background: #f5f5f5; text-align: center; }
-  .reason-cell { min-height: 50px; line-height: 1.8; padding: 12px 10px; }
-  .approve-header td { background: #eaeaea; font-weight: bold; text-align: center; padding: 6px 10px; }
+  .title-cell { text-align: center; font-size: 18px; font-weight: bold; letter-spacing: 6px; padding: 10px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .label { font-weight: bold; background: #f5f5f5; text-align: center; }
+  .reason-cell { min-height: 40px; line-height: 1.6; padding: 8px 6px; }
+  .approve-header td { background: #eaeaea; font-weight: bold; text-align: center; padding: 4px 6px; }
   .print-hint { text-align: center; margin-top: 10px; font-size: 11px; color: #aaa; }
-  @media print { .print-hint { display: none; } body { padding: 0; } .form-wrap { margin: 0 auto; } }
+  @media print { .print-hint { display: none; } body { margin: 0; padding: 0; } .form-wrap { margin: 0 auto; } }
 </style>
 </head>
 <body>
 <div class="form-wrap">
 <table>
+  <colgroup>
+    <col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%">
+  </colgroup>
   <tr><td colspan="4" class="company-cell">内蒙古宏友软件技术服务有限公司</td></tr>
   <tr><td colspan="4" class="title-cell">业 务 招 待 费 申 请 表</td></tr>
   <tr>
@@ -925,19 +963,19 @@ export const exportEntertainmentFormHTML = (row: any, department?: string, emplo
   </tr>
   <tr>
     <td class="label" style="color:#c00;">部门负责人意见</td>
-    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${deptOpinionAct ? `<div style="position:relative;min-height:34px;"><span style="color:#c00;font-weight:bold;position:absolute;top:0;left:2px;">${deptOpinionAct}</span>${deptOpinionName ? `<span style="position:absolute;bottom:0;right:2px;font-size:12px;color:#666;">${deptOpinionName}</span>` : ''}</div>` : '　'}</td>
+    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${deptOpinionAct ? `<div style="min-height:34px;line-height:1.6;"><span style="color:#c00;font-weight:bold;">${deptOpinionAct}</span>${deptOpinionName ? `<span style="font-size:12px;color:#666;margin-left:6px;">${deptOpinionName}</span>` : ''}</div>` : '　'}</td>
     <td class="label">部门负责人签字</td>
     <td style="height:36px;">${deptOpinionName || '　'}</td>
   </tr>
   <tr>
     <td class="label" style="color:#c00;">财务负责人意见</td>
-    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${financeOpinionAct ? `<div style="position:relative;min-height:34px;"><span style="color:#c00;font-weight:bold;position:absolute;top:0;left:2px;">${financeOpinionAct}</span>${financeOpinionName ? `<span style="position:absolute;bottom:0;right:2px;font-size:12px;color:#666;">${financeOpinionName}</span>` : ''}</div>` : '　'}</td>
+    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${financeOpinionAct ? `<div style="min-height:34px;line-height:1.6;"><span style="color:#c00;font-weight:bold;">${financeOpinionAct}</span>${financeOpinionName ? `<span style="font-size:12px;color:#666;margin-left:6px;">${financeOpinionName}</span>` : ''}</div>` : '　'}</td>
     <td class="label">财务负责人签字</td>
     <td style="height:36px;">${financeOpinionName || '　'}</td>
   </tr>
   <tr>
     <td class="label" style="color:#c00;">总经理意见</td>
-    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${gmOpinionAct ? `<div style="position:relative;min-height:34px;"><span style="color:#c00;font-weight:bold;position:absolute;top:0;left:2px;">${gmOpinionAct}</span>${gmOpinionName ? `<span style="position:absolute;bottom:0;right:2px;font-size:12px;color:#666;">${gmOpinionName}</span>` : ''}</div>` : '　'}</td>
+    <td style="height:36px;color:#c00;font-weight:bold;position:relative;">${gmOpinionAct ? `<div style="min-height:34px;line-height:1.6;"><span style="color:#c00;font-weight:bold;">${gmOpinionAct}</span>${gmOpinionName ? `<span style="font-size:12px;color:#666;margin-left:6px;">${gmOpinionName}</span>` : ''}</div>` : '　'}</td>
     <td class="label">总经理签字</td>
     <td style="height:36px;">${gmOpinionName || '　'}</td>
   </tr>
@@ -1052,7 +1090,9 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
       allowanceAmount: d.allowanceAmount,
       lodgingAmount: d.lodgingAmount,
       localTransportAmount: d.localTransportAmount,
-      otherAmount: d.otherAmount
+      otherAmount: d.otherAmount,
+      otherFeeType: d.otherFeeType,
+      otherFeeNote: d.otherFeeNote
     }]
   }
   while (segments.length < 4) segments.push({})
@@ -1087,6 +1127,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td colspan="3" class="label" style="text-align:center;">交通</td>
     <td colspan="2" class="label" style="text-align:center;">出差补助</td>
     <td colspan="3" class="label" style="text-align:center;">其他费用金额</td>
+    <td class="label" style="text-align:center;" rowspan="2">合<br>计</td>
   </tr>
   <tr style="background:#fafafa;font-weight:bold;">
     <td colspan="2" class="label" style="text-align:center;">出发日期</td>
@@ -1101,10 +1142,11 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" style="text-align:center;">补助<br>金额</td>
     <td class="label" style="text-align:center;">住<br>宿</td>
     <td class="label" style="text-align:center;">市<br>内</td>
-    <td class="label" style="text-align:center;">其<br>他</td>
+    <td class="label" style="text-align:center;">费用类型<br>及金额</td>
   </tr>`
 
   const segmentRows = segments.map((s: any, i: number) => {
+    const otherLabel = otherFeeCellText(s)
     return `
   <tr>
     <td class="label" style="background:#fff;text-align:center;">${i + 1}</td>
@@ -1120,7 +1162,8 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td style="text-align:center;">${money(s.allowanceAmount)}</td>
     <td style="text-align:center;">${money(s.lodgingAmount)}</td>
     <td style="text-align:center;">${money(s.localTransportAmount)}</td>
-    <td style="text-align:center;">${money(s.otherAmount)}</td>
+    <td style="text-align:center;">${otherLabel ? `${escapeHtmlText(otherLabel)}<br/>` : ''}${money(s.otherAmount)}</td>
+    <td style="text-align:center;">${money((Number(s.transportAmount) || 0) + (Number(s.allowanceAmount) || 0) + (Number(s.lodgingAmount) || 0) + (Number(s.localTransportAmount) || 0) + (Number(s.otherAmount) || 0))}</td>
   </tr>`
   }).join('')
 
@@ -1140,6 +1183,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td style="text-align:center;">${money(lodgingTotal)}</td>
     <td style="text-align:center;">${money(localTotal)}</td>
     <td style="text-align:center;">${money(otherTotal)}</td>
+    <td style="text-align:center;">${money(amount)}</td>
   </tr>`
 
   const numberToCN = (n: string) => {
@@ -1193,34 +1237,40 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
 <meta charset="UTF-8">
 <title>${title} #${row.id}</title>
 <style>
-  @page { margin: 8mm; }
+  @page { size: A4 landscape; margin: 6mm 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 13px; background: #fff; }
-  .form-wrap { max-width: 1040px; margin: 10px auto; border: 2px solid #000; padding: 0; background: #fff; }
+  body { font-family: "SimSun", "宋体", serif; color: #000; font-size: 12px; background: #fff; }
+  .form-wrap { width: 100%; margin: 0 auto; border: 1px solid #000; padding: 0; background: #fff; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  td { border: 1px solid #000; padding: 6px 8px; vertical-align: middle; }
-  .title-cell { text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 14px; padding: 10px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
-  .label { font-weight: bold; text-align: center; white-space: nowrap; background: #fafafa; }
-  .field-value { padding-left: 6px; }
-  .reason-cell { min-height: 50px; line-height: 1.6; padding: 8px; }
-  .approve-header td { background: #f5f5f5; font-weight: bold; text-align: center; padding: 4px 6px; }
+  td { border: 1px solid #000; padding: 3px 4px; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; }
+  .title-cell { text-align: center; font-size: 22px; font-weight: bold; letter-spacing: 10px; padding: 8px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .label { font-weight: bold; text-align: center; background: #fafafa; }
+  .field-value { padding-left: 4px; }
+  .reason-cell { min-height: 34px; line-height: 1.5; padding: 4px; }
+  .approve-header td { background: #f5f5f5; font-weight: bold; text-align: center; padding: 3px 4px; }
   .print-hint { text-align: center; margin-top: 8px; font-size: 11px; color: #aaa; }
-  @media print { .print-hint { display: none; } body { padding: 0; } .form-wrap { margin: 0 auto; } }
+  @media print { .print-hint { display: none; } body { margin: 0; padding: 0; } .form-wrap { margin: 0 auto; } }
 </style>
 </head>
 <body>
 <div class="form-wrap">
 <table>
-  <tr><td colspan="18" class="title-cell">${title}</td></tr>
+  <colgroup>
+    <col style="width:4%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%">
+    <col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:4%">
+    <col style="width:5%"><col style="width:5%"><col style="width:4%"><col style="width:5%"><col style="width:5%">
+    <col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%">
+  </colgroup>
+  <tr><td colspan="19" class="title-cell">${title}</td></tr>
   <tr>
     <td class="label" colspan="2">报销日期</td>
     <td colspan="3">${reimburseDate || '　年　月　日'}</td>
     <td colspan="2" class="label">编　号</td>
-    <td colspan="11">#${row.id || ''}</td>
+    <td colspan="12">#${row.id || ''}</td>
   </tr>
   <tr>
     <td class="label" colspan="2">部　门</td>
-    <td colspan="16">${department || ''}</td>
+    <td colspan="17">${department || ''}</td>
   </tr>
   <tr>
     <td class="label" colspan="2">出差人</td>
@@ -1228,13 +1278,13 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" colspan="2">出差事由</td>
     <td colspan="6" class="reason-cell">${reason || ''}</td>
     <td class="label" colspan="2">项目名称</td>
-    <td colspan="3">${d.projectName || '　'}</td>
+    <td colspan="4">${d.projectName || '　'}</td>
   </tr>
   ${segHeader}
   ${segmentRows}
   ${segTotalRow}
   <tr style="font-weight:bold;">
-    <td colspan="18" style="text-align:center;color:#c00;font-size:15px;">合计金额 ¥ ${money(amount)}</td>
+    <td colspan="19" style="text-align:center;color:#c00;font-size:15px;">合计金额 ¥ ${money(amount)}</td>
   </tr>
   <tr>
     <td colspan="2" rowspan="2" class="label" style="background:#fafafa;">报销<br>总额</td>
@@ -1243,11 +1293,11 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
       <div style="font-weight:bold;font-size:14px;margin-top:6px;">¥ ${money(amount)}</div>
     </td>
     <td colspan="5" class="label" style="background:#fafafa;">预借金额</td>
-    <td colspan="5" style="text-align:right;font-weight:bold;font-size:14px;">¥ ${money(preBorrowedAmount)}</td>
+    <td colspan="6" style="text-align:right;font-weight:bold;font-size:14px;">¥ ${money(preBorrowedAmount)}</td>
   </tr>
   <tr>
     <td colspan="5" class="label" style="background:#fafafa;">退／补金额</td>
-    <td colspan="5" style="text-align:right;font-weight:bold;font-size:14px;">${moneySigned(refundAmount)}</td>
+    <td colspan="6" style="text-align:right;font-weight:bold;font-size:14px;">${moneySigned(refundAmount)}</td>
   </tr>
   <tr>
     <td colspan="3" class="label" style="background:#fafafa;">附单据张数合计</td>
@@ -1257,6 +1307,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td colspan="2" class="label" style="background:#fafafa;">城际交通</td>
     <td colspan="2">　</td>
     <td colspan="2" class="label" style="background:#fafafa;">其他</td>
+    <td>　</td>
   </tr>
   <tr style="height:50px;">
     <td colspan="3" class="label" style="background:#fafafa;">领导批示</td>
@@ -1270,7 +1321,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" style="background:#fafafa;">出　纳</td>
     <td></td>
     <td colspan="2" class="label" style="background:#fafafa;">领款人</td>
-    <td>${row.applicant || '　'}</td>
+    <td colspan="2">${row.applicant || '　'}</td>
   </tr>
 </table>
 </div>
@@ -1469,36 +1520,34 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
 <meta charset="UTF-8">
 <title>请假单 #${row.id}</title>
 <style>
-  @page { margin: 10mm; }
+  @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "楷体", "SimSun", "宋体", serif; color: #000; font-size: 22px; background: #fff; }
-  .form-wrap { max-width: 1080px; margin: 16px auto; border: 3px solid #000; padding: 0; }
+  body { font-family: "楷体", "SimSun", "宋体", serif; color: #000; font-size: 16px; background: #fff; }
+  .form-wrap { width: 100%; margin: 0 auto; border: 2px solid #000; padding: 0; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  col.col-label { width: 16.66%; }
-  col.col-value { width: 16.67%; }
-  td { border: 2px solid #000; padding: 20px 24px; vertical-align: middle; min-height: 64px; }
-  .title-row td { text-align: center; font-size: 38px; font-weight: bold; letter-spacing: 20px; padding: 20px 24px; border-bottom: none; font-family: "SimHei","黑体",sans-serif; min-height: 0; }
-  .date-row td { text-align: right; padding: 20px 24px; font-size: 21px; letter-spacing: 2px; border-top: none; border-bottom: none; min-height: 0; }
-  .label { text-align: center; white-space: nowrap; font-weight: bold; font-size: 22px; padding: 20px 24px; }
-  .field-value { font-weight: normal; padding: 20px 24px; font-size: 22px; }
-  .content-area { line-height: 1.6; padding: 20px 24px; font-size: 22px; }
-  .approval-area { padding: 20px 24px; }
-  .approval-result { color: #c00; font-weight: bold; font-size: 24px; }
-  .approval-sign { text-align: right; font-size: 20px; color: #333; margin-top: 13px; }
-  .print-hint { text-align: center; margin-top: 13px; font-size: 18px; color: #999; }
-  @media print { .print-hint { display: none; } }
+  td { border: 2px solid #000; padding: 8px 10px; vertical-align: middle; min-height: 32px; overflow-wrap: anywhere; word-break: break-word; }
+  .title-row td { text-align: center; font-size: 28px; font-weight: bold; letter-spacing: 12px; padding: 10px; border-bottom: none; font-family: "SimHei","黑体",sans-serif; min-height: 0; }
+  .date-row td { text-align: right; padding: 8px 10px; font-size: 15px; letter-spacing: 2px; border-top: none; border-bottom: none; min-height: 0; }
+  .label { text-align: center; font-weight: bold; font-size: 16px; padding: 8px 10px; }
+  .field-value { font-weight: normal; padding: 8px 10px; font-size: 16px; }
+  .content-area { line-height: 1.6; padding: 8px 10px; font-size: 16px; }
+  .approval-area { padding: 8px 10px; }
+  .approval-result { color: #c00; font-weight: bold; font-size: 18px; }
+  .approval-sign { text-align: right; font-size: 14px; color: #333; margin-top: 8px; }
+  .print-hint { text-align: center; margin-top: 10px; font-size: 11px; color: #999; }
+  @media print { .print-hint { display: none; } body { margin: 0; padding: 0; } .form-wrap { margin: 0 auto; } }
 </style>
 </head>
 <body>
 <div class="form-wrap">
   <table>
     <colgroup>
-      <col class="col-label">
-      <col class="col-value">
-      <col class="col-value">
-      <col class="col-label">
-      <col class="col-value">
-      <col class="col-value">
+      <col style="width:16.66%">
+      <col style="width:16.67%">
+      <col style="width:16.67%">
+      <col style="width:16.66%">
+      <col style="width:16.67%">
+      <col style="width:16.67%">
     </colgroup>
     <tr class="title-row">
       <td colspan="6">请 假 单</td>
