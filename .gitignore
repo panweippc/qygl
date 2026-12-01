@@ -73,8 +73,25 @@ scripts/check-users.mjs
 _*.mjs
 _*.ts
 _*.cjs
+_*.txt
+_*.json
+_socktest/
 *.mjs.done
 vue_check_*.mjs
 dist_*/
 vite.*.config.mjs
 _recolor.ps1
+
+# 本地文档/报告：文件保留在工作区，但不入库，避免提交时混入
+周报/
+安全加固回归测试报告_*.md
+拜访记录修复效果报告_*.html
+推送前变更清单_*.html
+功能实跑测试报告_*.html
+功能审计与优化方案_*.html
+月报_*.html
+部署指南_*.html
+月报填报弹窗方案_*.html
+assistant-redesign-preview.html
+changelog-preview.html
+docs/独立服务器部署方案.md

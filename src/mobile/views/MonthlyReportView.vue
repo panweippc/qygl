@@ -8,12 +8,10 @@
 
       <div v-for="sec in sections" :key="sec.key">
         <label class="m-label">{{ sec.title }}</label>
-        <textarea
-          class="m-input"
-          v-model="form[sec.key]"
-          :placeholder="`请输入${sec.title}`"
-          rows="3"
-        />
+        <div class="mr-cell" @click="openField(sec.key)">
+          <span class="mr-summary" :class="{ empty: !form[sec.key] }">{{ fieldText(sec.key) }}</span>
+          <span class="mr-edit">编辑 ›</span>
+        </div>
       </div>
 
       <label class="m-label">附件</label>
@@ -40,6 +38,25 @@
       <div class="m-row mine-row" @click="go('/monthly-report-history')">
         <span>历史月报</span>
         <span class="mine-arrow">›</span>
+      </div>
+    </div>
+
+    <!-- 栏目全屏编辑弹窗 -->
+    <div v-if="fieldDialogVisible" class="mr-full-mask" @click.self="requestClose">
+      <div class="mr-full-panel">
+        <div class="mr-full-hd">
+          <span>{{ activeFieldTitle }}</span>
+          <span class="mr-full-close" @click="requestClose">×</span>
+        </div>
+        <div class="mr-full-quick">
+          <button v-for="q in quickPhrases" :key="q.text" @click="insertPhrase(q.text)">{{ q.label }}</button>
+        </div>
+        <textarea v-model="draftText" class="mr-full-area" :placeholder="activeFieldPlaceholder"></textarea>
+        <div class="mr-full-count">{{ draftText.length }} 字</div>
+        <div class="mr-full-ft">
+          <button class="m-btn ghost" @click="requestClose">取消</button>
+          <button class="m-btn" @click="confirmField">确定</button>
+        </div>
       </div>
     </div>
   </div>
@@ -71,6 +88,44 @@ const sections = [
 ]
 
 const title = computed(() => autoReportTitle(month.value))
+
+// 栏目全屏编辑：表格只显示摘要，点开才用大输入框填写
+type FillKey = 'summary' | 'highlights' | 'problems' | 'nextPlan' | 'coordination'
+const fieldDialogVisible = ref(false)
+const activeField = ref<FillKey>('summary')
+const draftText = ref('')
+const quickPhrases = [
+  { label: '工作条目', text: '1. 完成核心功能开发与联调；' },
+  { label: '成果数据', text: '2. 重点成果：达成率 100%；' },
+  { label: '问题说明', text: '3. 存在问题及处理：无；' },
+  { label: '下月计划', text: '4. 下月计划：推进重点项目；' }
+]
+const activeFieldTitle = computed(() => sections.find(s => s.key === activeField.value)?.title || '')
+const activeFieldPlaceholder = computed(() => `请输入${activeFieldTitle.value}`)
+
+function fieldText(key: string) {
+  const v = String((form.value as any)[key] || '')
+  return v ? (v.length > 80 ? v.slice(0, 80) + '…' : v) : '未填写'
+}
+function openField(key: string) {
+  activeField.value = key as FillKey
+  draftText.value = String((form.value as any)[key] || '')
+  fieldDialogVisible.value = true
+}
+// 关闭保护：有未写回的修改时二次确认，防误关丢内容
+function requestClose() {
+  const original = String((form.value as any)[activeField.value] || '')
+  if (draftText.value.trim() !== original && !window.confirm('本次修改尚未保存，是否丢弃？')) return
+  draftText.value = ''
+  fieldDialogVisible.value = false
+}
+function confirmField() {
+  (form.value as any)[activeField.value] = draftText.value.trim()
+  fieldDialogVisible.value = false
+}
+function insertPhrase(text: string) {
+  draftText.value += (draftText.value ? '\n' : '') + text
+}
 
 function go(p: string) {
   router.push(p)
@@ -225,4 +280,76 @@ textarea.m-input {
   font-size: 15px;
 }
 .mine-arrow { color: #969799; }
+
+/* 栏目摘要单元格 */
+.mr-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid #ebedf0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.mr-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: #323233;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.mr-summary.empty { color: #c8c9cc; }
+.mr-edit { flex: none; color: #1989fa; font-size: 13px; }
+
+/* 全屏编辑弹窗 */
+.mr-full-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: #fff;
+  display: flex;
+}
+.mr-full-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+}
+.mr-full-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 6px 0 12px;
+  border-bottom: 1px solid #ebedf0;
+}
+.mr-full-close { font-size: 26px; color: #969799; line-height: 1; padding: 0 4px; }
+.mr-full-quick { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 0; }
+.mr-full-quick button {
+  border: 1px solid #ebedf0;
+  background: #f7f8fa;
+  color: #646566;
+  border-radius: 14px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.mr-full-area {
+  flex: 1;
+  width: 100%;
+  resize: none;
+  border: 1px solid #ebedf0;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 15px;
+  line-height: 1.8;
+  outline: none;
+}
+.mr-full-area:focus { border-color: #1989fa; }
+.mr-full-count { text-align: right; font-size: 12px; color: #969799; padding: 6px 0; }
+.mr-full-ft { display: flex; gap: 10px; }
+.mr-full-ft .m-btn { flex: 1; }
 </style>

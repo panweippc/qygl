@@ -58,34 +58,15 @@
                     <td class="table-label">月报标题</td>
                     <td class="auto-title">{{ autoTitle || '请先选择月份' }}</td>
                   </tr>
-                  <tr>
-                    <td class="table-label">一、本月工作总结</td>
+                  <tr v-for="field in fillFields" :key="field.key">
+                    <td class="table-label">{{ field.label }}</td>
                     <td>
-                      <el-input v-model="currentReport.summary" type="textarea" :rows="4" placeholder="本月完成的主要工作、任务及进展" />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="table-label">二、工作亮点与成果</td>
-                    <td>
-                      <el-input v-model="currentReport.highlights" type="textarea" :rows="3" placeholder="重点成果、关键数据、里程碑（可留空）" />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="table-label">三、遇到的问题及处理</td>
-                    <td>
-                      <el-input v-model="currentReport.problems" type="textarea" :rows="3" placeholder="遇到的困难、风险及处理办法（可留空）" />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="table-label">四、下月工作计划</td>
-                    <td>
-                      <el-input v-model="currentReport.nextPlan" type="textarea" :rows="4" placeholder="下月计划开展的重点工作" />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="table-label">五、需协调支持事项</td>
-                    <td>
-                      <el-input v-model="currentReport.coordination" type="textarea" :rows="2" placeholder="需上级或相关部门配合的事项（可留空）" />
+                      <div class="field-cell">
+                        <span class="field-summary" :class="{ empty: !currentReport[field.key] }">
+                          {{ fieldText(field.key) }}
+                        </span>
+                        <el-button link type="primary" class="field-edit-btn" @click="openField(field.key)">编辑</el-button>
+                      </div>
                     </td>
                   </tr>
                   <tr>
@@ -160,6 +141,36 @@
         <p>© 2026 企业管理系统 | 科技赋能未来</p>
       </div>
     </footer>
+
+    <!-- 月报栏目全屏编辑弹窗 -->
+    <el-dialog
+      v-model="fieldDialogVisible"
+      :title="activeFieldTitle"
+      fullscreen
+      class="mr-field-dialog"
+      :close-on-click-modal="false"
+      :before-close="beforeClose"
+      destroy-on-close
+    >
+      <div class="mr-field-body">
+        <div class="mr-field-quick">
+          <span>快捷插入：</span>
+          <el-button v-for="q in quickPhrases" :key="q.text" size="small" plain @click="insertPhrase(q.text)">{{ q.label }}</el-button>
+        </div>
+        <el-input
+          v-model="draftText"
+          type="textarea"
+          class="mr-field-input"
+          :placeholder="activeFieldPlaceholder"
+          resize="none"
+        />
+        <div class="mr-field-counter">{{ draftText.length }} 字</div>
+      </div>
+      <template #footer>
+        <el-button @click="requestClose">取消</el-button>
+        <el-button type="primary" @click="confirmField">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -242,6 +253,58 @@ const currentReport = ref<EmployeeReport>({
   ...emptySections(),
   files: []
 })
+
+// 月报栏目全屏编辑：表格只显示摘要，点编辑才展开大输入框
+type FillKey = 'summary' | 'highlights' | 'problems' | 'nextPlan' | 'coordination'
+const fillFields: { key: FillKey; label: string; title: string; placeholder: string }[] = [
+  { key: 'summary', label: '一、本月工作总结', title: '一、本月工作总结', placeholder: '本月完成的主要工作、任务及进展' },
+  { key: 'highlights', label: '二、工作亮点与成果', title: '二、工作亮点与成果', placeholder: '重点成果、关键数据、里程碑（可留空）' },
+  { key: 'problems', label: '三、遇到的问题及处理', title: '三、遇到的问题及处理', placeholder: '遇到的困难、风险及处理办法（可留空）' },
+  { key: 'nextPlan', label: '四、下月工作计划', title: '四、下月工作计划', placeholder: '下月计划开展的重点工作' },
+  { key: 'coordination', label: '五、需协调支持事项', title: '五、需协调支持事项', placeholder: '需上级或相关部门配合的事项（可留空）' }
+]
+const fieldDialogVisible = ref(false)
+const activeField = ref<FillKey>('summary')
+const draftText = ref('')
+const quickPhrases = [
+  { label: '工作条目', text: '1. 完成核心功能开发与联调；' },
+  { label: '成果数据', text: '2. 重点成果：达成率 100%；' },
+  { label: '问题说明', text: '3. 存在问题及处理：无；' },
+  { label: '下月计划', text: '4. 下月计划：推进重点项目；' }
+]
+const activeFieldTitle = computed(() => fillFields.find(f => f.key === activeField.value)?.title || '')
+const activeFieldPlaceholder = computed(() => fillFields.find(f => f.key === activeField.value)?.placeholder || '')
+
+const fieldText = (key: FillKey) => {
+  const v = String(currentReport.value[key] || '')
+  return v ? (v.length > 80 ? v.slice(0, 80) + '…' : v) : '未填写'
+}
+const openField = (key: FillKey) => {
+  activeField.value = key
+  draftText.value = String(currentReport.value[key] || '')
+  fieldDialogVisible.value = true
+}
+// 关闭保护：有未写回的修改时二次确认，防误关丢内容
+const beforeClose = (done: () => void) => {
+  const original = String(currentReport.value[activeField.value] || '')
+  if (draftText.value.trim() !== original) {
+    ElMessageBox.confirm('本次修改尚未保存，是否丢弃？', '提示', {
+      confirmButtonText: '丢弃',
+      cancelButtonText: '继续编辑',
+      type: 'warning'
+    }).then(() => { draftText.value = ''; done() }).catch(() => {})
+  } else {
+    done()
+  }
+}
+const requestClose = () => beforeClose(() => { fieldDialogVisible.value = false })
+const confirmField = () => {
+  currentReport.value[activeField.value] = draftText.value.trim()
+  fieldDialogVisible.value = false
+}
+const insertPhrase = (text: string) => {
+  draftText.value += (draftText.value ? '\n' : '') + text
+}
 
 // 计算属性：自动生成的月报标题
 const autoTitle = computed(() => autoReportTitle(selectedMonth.value))
@@ -1152,4 +1215,61 @@ watch(selectedMonth, () => {
 /* 全站顶栏统一：图标+文字横排 */
 .nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
 .nav-label { margin-left:2px; }
+
+/* 月报栏目摘要：小框改为只读摘要 + 编辑按钮 */
+.field-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.field-summary {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: #333;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.field-summary.empty { color: #a8abb2; }
+.field-edit-btn {
+  flex: none;
+  height: auto !important;
+  padding: 0 !important;
+}
+</style>
+
+<style>
+/* 全屏编辑弹窗：el-dialog 挂到 body 下，需全局样式 */
+.mr-field-dialog { display: flex; flex-direction: column; }
+.mr-field-dialog .el-dialog__header { flex: none; }
+.mr-field-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 20px 24px 8px;
+}
+.mr-field-dialog .el-dialog__footer { flex: none; }
+.mr-field-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.mr-field-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mr-field-quick > span { font-size: 12px; color: #909399; }
+.mr-field-input { flex: 1; min-height: 0; }
+.mr-field-input .el-textarea__inner {
+  height: 100% !important;
+  min-height: 100% !important;
+  padding: 16px;
+  font-size: 15px;
+  line-height: 1.9;
+}
+.mr-field-counter { text-align: right; font-size: 12px; color: #909399; }
 </style>

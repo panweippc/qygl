@@ -62,7 +62,7 @@ router.get('/monthly-reports/:id/logs', async (req, res) => {
       `SELECT id, username, action, detail, createdAt
        FROM operation_logs
        WHERE module = 'monthly_report' AND targetId = ? AND detail NOT LIKE '数据变更%'
-       ORDER BY createdAt ASC`,
+       ORDER BY createdAt DESC, id DESC`,
       [id]
     );
     res.json({ success: true, data: rows });
