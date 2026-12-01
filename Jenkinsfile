@@ -329,11 +329,18 @@ pipeline {
       echo '❌ 流水线执行失败'
       // 注意：pm2 logs --lines N 在本机 pm2 版本会进入 [TAILING] 持续流式输出、永不退出，
       // 触发 30 分钟 timeout 把整条流水线判失败。改为直接读取日志文件末尾（非流式），纯 ASCII，必然退出。
-      bat "powershell -Command \"Get-Content (Join-Path \$env:USERPROFILE ('.pm2/logs/${PM2_APP_NAME}-error.log')) -Tail 50 -ErrorAction SilentlyContinue; Get-Content (Join-Path \$env:USERPROFILE ('.pm2/logs/${PM2_APP_NAME}-out.log')) -Tail 30 -ErrorAction SilentlyContinue; exit 0\""
+      // checkout 阶段失败时 environment 变量尚未注入 Binding，${PM2_APP_NAME} 会抛 MissingPropertyException，
+      // 导致失败日志也打不出来；这里写死进程名兜底，保证任何阶段失败都能拿到 pm2 日志。
+      bat "powershell -Command \"Get-Content (Join-Path \$env:USERPROFILE ('.pm2/logs/qygl-error.log')) -Tail 50 -ErrorAction SilentlyContinue; Get-Content (Join-Path \$env:USERPROFILE ('.pm2/logs/qygl-out.log')) -Tail 30 -ErrorAction SilentlyContinue; exit 0\""
     }
     always {
       echo '=== 清理 Jenkins 工作区 ==='
-      deleteDir()
+      // deleteDir() 需要 node/FilePath 上下文。声明式 post 在 agent 外执行，
+      // 直接调用会抛 MissingContextVariableException，脏工作区残留会让下次 fetch 继续撞
+      // "reference already exists" 死循环。包进 node 后由 agent 接管清理。
+      node {
+        deleteDir()
+      }
     }
   }
 }
