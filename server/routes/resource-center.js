@@ -4,6 +4,11 @@ const router = express.Router();
 // 与 knowledge.js 保持同一套管理员白名单口径（文章阅读权限判断用）
 const MANAGER_ROLES = ['系统管理员', '总经理', '技术部经理', '销售部经理', '财务总监'];
 
+// 资料中心文件白名单：只认 resources/ 目录 + 历史根目录单文件。
+// 计数端点与文件列表/搜索端点必须共用同一口径，否则会出现「列表2个、计数4个」的虚高。
+const RESOURCE_FILE_WHERE = (alias) =>
+  `(${alias}.url IS NULL OR ${alias}.url LIKE '/uploads/resources/%' OR ${alias}.url NOT LIKE '/uploads/%/%')`;
+
 // 资料中心：统一分类视图
 // 分类维度统一取 file_categories（业务线），知识文章通过 knowledge_articles.resourceCategoryId 挂到同一分类，
 // 项目信息按 category_projects.category_name 与分类名对应，另有「未分类」桶兜住没有归属的数据。
@@ -13,7 +18,10 @@ router.get('/resource-center/categories', async (req, res) => {
     // SELECT * ：is_shared 由迁移 v1.2.104 添加，未跑迁移的旧库也能正常渲染（下方按 0 兜底）
     const [categories] = await pool.execute('SELECT * FROM file_categories ORDER BY id');
 
-    const [fileRows] = await pool.execute('SELECT categoryId, COUNT(*) AS cnt FROM files GROUP BY categoryId');
+    // 套用与文件列表相同的白名单：只统计资料中心可见文件，避免业务附件串库记录虚增计数
+    const [fileRows] = await pool.execute(
+      `SELECT f.categoryId, COUNT(*) AS cnt FROM files f WHERE ${RESOURCE_FILE_WHERE('f')} GROUP BY f.categoryId`
+    );
 
     // resourceCategoryId 由启动迁移补齐；若尚未执行则降级为 0，不影响页面渲染
     let articleRows = [];
@@ -96,8 +104,7 @@ router.get('/resource-center/search', async (req, res) => {
   try {
     // ---- 文件：按文件名模糊匹配；无关键词时返回最近上传 ----
     // 白名单：只显示资料中心 resources/ 目录 + 历史根目录文件，任何业务模块子目录一律不显示
-    const resourceOnly = "(f.url IS NULL OR f.url LIKE '/uploads/resources/%' OR f.url NOT LIKE '/uploads/%/%')";
-    const fileWhere = `WHERE ${resourceOnly}${hasKeyword ? ' AND f.name LIKE ?' : ''}`;
+    const fileWhere = `WHERE ${RESOURCE_FILE_WHERE('f')}${hasKeyword ? ' AND f.name LIKE ?' : ''}`;
     const fileParams = hasKeyword ? [like] : [];
     const [files] = await pool.execute(
       `SELECT f.id, f.name, f.size, f.type, f.url, f.categoryId, f.createdAt, fc.name AS categoryName

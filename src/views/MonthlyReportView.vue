@@ -62,10 +62,9 @@
                     <td class="table-label">{{ field.label }}</td>
                     <td>
                       <div class="field-cell">
-                        <span class="field-summary" :class="{ empty: !currentReport[field.key] }">
+                        <div class="field-summary" :class="{ empty: !currentReport[field.key] }" :title="field.label" @click="openField(field.key)">
                           {{ fieldText(field.key) }}
-                        </span>
-                        <el-button link type="primary" class="field-edit-btn" @click="openField(field.key)">编辑</el-button>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -142,11 +141,11 @@
       </div>
     </footer>
 
-    <!-- 月报栏目全屏编辑弹窗 -->
+    <!-- 月报栏目编辑弹窗：尺寸与项目描述弹窗一致 -->
     <el-dialog
       v-model="fieldDialogVisible"
       :title="activeFieldTitle"
-      fullscreen
+      width="720px"
       class="mr-field-dialog"
       :close-on-click-modal="false"
       :before-close="beforeClose"
@@ -161,6 +160,7 @@
           v-model="draftText"
           type="textarea"
           class="mr-field-input"
+          :rows="14"
           :placeholder="activeFieldPlaceholder"
           resize="none"
         />
@@ -1216,7 +1216,7 @@ watch(selectedMonth, () => {
 .nav-icon { display:inline-flex; align-items:center; margin-right:5px; font-size:15px; line-height:1; }
 .nav-label { margin-left:2px; }
 
-/* 月报栏目摘要：小框改为只读摘要 + 编辑按钮 */
+/* 月报栏目摘要：只读摘要即输入框，点击直接展开大弹窗 */
 .field-cell {
   display: flex;
   align-items: flex-start;
@@ -1225,31 +1225,27 @@ watch(selectedMonth, () => {
 .field-summary {
   flex: 1;
   min-width: 0;
+  max-height: 6rem;
+  overflow-y: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: #fff;
   white-space: pre-wrap;
   word-break: break-all;
   color: #333;
   font-size: 14px;
   line-height: 1.6;
+  cursor: text;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
+.field-summary:hover { border-color: #1E5AA8; box-shadow: 0 0 0 2px rgba(30, 90, 168, 0.12); }
 .field-summary.empty { color: #a8abb2; }
-.field-edit-btn {
-  flex: none;
-  height: auto !important;
-  padding: 0 !important;
-}
 </style>
 
 <style>
-/* 全屏编辑弹窗：el-dialog 挂到 body 下，需全局样式 */
-.mr-field-dialog { display: flex; flex-direction: column; }
-.mr-field-dialog .el-dialog__header { flex: none; }
-.mr-field-dialog .el-dialog__body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  padding: 20px 24px 8px;
-}
-.mr-field-dialog .el-dialog__footer { flex: none; }
+/* 编辑弹窗：与项目描述弹窗尺寸一致，固定像素高度保证至少 10 行，el-dialog 挂到 body 下需全局样式 */
+.mr-field-dialog .el-dialog__body { padding: 20px 24px 8px; }
 .mr-field-body {
   display: flex;
   flex-direction: column;
@@ -1263,13 +1259,12 @@ watch(selectedMonth, () => {
   flex-wrap: wrap;
 }
 .mr-field-quick > span { font-size: 12px; color: #909399; }
-.mr-field-input { flex: 1; min-height: 0; }
 .mr-field-input .el-textarea__inner {
-  height: 100% !important;
-  min-height: 100% !important;
-  padding: 16px;
+  height: 380px !important;
+  min-height: 380px !important;
+  padding: 14px 16px;
   font-size: 15px;
-  line-height: 1.9;
+  line-height: 1.8;
 }
 .mr-field-counter { text-align: right; font-size: 12px; color: #909399; }
 </style>
