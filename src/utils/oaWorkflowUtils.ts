@@ -14,6 +14,31 @@ export const REIMBURSEMENT_FEE_TYPE_GROUPS = [
 /** 选中该项时必须填写费用说明，否则财务无法判断费用性质 */
 export const REIMBURSEMENT_OTHER_FEE_TYPE = '其他（请注明）'
 
+/** 详情字段金额展示：无值或为 0 时留空，有值时保留两位小数并带 ¥ */
+const detailMoneyText = (v: any): string => {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  return Number.isFinite(n) && n !== 0 ? `¥${n.toFixed(2)}` : ''
+}
+
+/** 详情字段带符号金额（退/补）：无值或为 0 时留空，正数带 +，负数带 - */
+const detailSignedMoneyText = (v: any): string => {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  if (!Number.isFinite(n) || n === 0) return ''
+  return `${n > 0 ? '+' : ''}${n.toFixed(2)}`
+}
+
+/** 申请编号统一展示：优先持久化编号，回退老编号(project_code/trip_code)，最后回退数据库 id */
+export const displayApplicationCode = (row: any, type?: string): string => {
+  if (!row) return ''
+  if (row.application_code) return String(row.application_code)
+  if (type === 'project' && row.project_code) return String(row.project_code)
+  if (type === 'businessTrip' && row.trip_code) return String(row.trip_code)
+  if (row.seqNo) return String(row.seqNo)
+  return row.id ? String(row.id) : ''
+}
+
 /** 报销单/详情里「其他费用」的展示文本：选了「其他」则显示说明，否则显示类型 */
 const otherFeeCellText = (s: any): string => {
   const type = String(s?.otherFeeType || '')
@@ -347,15 +372,10 @@ const buildReimbursementDetailFields = (item: any): Record<string, string> => {
       })
       extra['行程安排'] = lines.join('\n')
     }
-    const pre = d.preBorrowedAmount
-    if (pre !== undefined && pre !== null && pre !== '') {
-      extra['预借金额'] = '¥' + Number(pre).toFixed(2)
-    }
-    const refund = d.refundAmount
-    if (refund !== undefined && refund !== null && refund !== '') {
-      const v = Number(refund)
-      extra['退/补金额'] = (v >= 0 ? '+' : '') + v.toFixed(2)
-    }
+    const preText = detailMoneyText(d.preBorrowedAmount)
+    if (preText) extra['预借金额'] = preText
+    const refundText = detailSignedMoneyText(d.refundAmount)
+    if (refundText) extra['退/补金额'] = refundText
   } catch {}
   return extra
 }
@@ -375,7 +395,7 @@ export const getDetailFields = (item: any, type: string, currentUsername: string
     reimbursement: {
       '申请人': item.applicant || currentUsername,
       '报销类型': item.reimburseType,
-      '合计金额': '¥' + item.amount,
+      '合计金额': detailMoneyText(item.amount),
       '报销日期': item.reimburseDate,
       '报销事由': item.reason,
       ...buildReimbursementDetailFields(item),
@@ -418,7 +438,7 @@ export const getDetailFields = (item: any, type: string, currentUsername: string
       '出差开始时间': item.startDate || '',
       '出差结束时间': item.endDate || '',
       '出差天数': formatDays(item.days),
-      '预估费用': '¥' + item.estimatedCost,
+      '预估费用': detailMoneyText(item.estimatedCost),
       '提交时间': item.submitDate
     },
     entertainment: {
@@ -428,7 +448,7 @@ export const getDetailFields = (item: any, type: string, currentUsername: string
       '招待人数': item.guestCount + '人',
       '场　所': item.location || '',
       '费用类型': item.expenseType,
-      '招待金额': '¥' + item.expenseAmount,
+      '招待金额': detailMoneyText(item.expenseAmount),
       '招待日期': item.expenseDate,
       '招待事由': item.purpose,
       '审批人': item.approver || '-',
@@ -581,7 +601,7 @@ export const exportBusinessTripFormHTML = (row: any, department?: string, employ
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>出差登记表 #${row.id}</title>
+<title>出差登记表 #${displayApplicationCode(row, 'businessTrip')}</title>
 <style>
   @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -905,7 +925,7 @@ export const exportEntertainmentFormHTML = (row: any, department?: string, emplo
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>招待申请表 #${row.id}</title>
+<title>招待申请表 #${displayApplicationCode(row, 'entertainment')}</title>
 <style>
   @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1168,8 +1188,16 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     ? Number(d.refundAmount)
     : Math.round((Number(amount) - Number(preBorrowedAmount)) * 100) / 100
 
-  const money = (v: any) => (Number(v) || 0).toFixed(2)
-  const moneySigned = (v: number) => `${v >= 0 ? '+' : ''}${money(v)}`
+  // 金额展示：无值或为 0 时留空，不用 0.00 占位；负数照常显示（退/补金额）
+  const money = (v: any) => {
+    if (v === null || v === undefined || v === '') return ''
+    const n = Number(v)
+    return Number.isFinite(n) && n !== 0 ? n.toFixed(2) : ''
+  }
+  const moneySigned = (v: number) => {
+    if (!v) return ''
+    return `${v > 0 ? '+' : ''}${money(v)}`
+  }
   const formatDateTimeCN = (dt: any) => {
     if (!dt) return '　'
     const str = String(dt).replace('T', ' ')
@@ -1372,7 +1400,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>${title} #${row.id}</title>
+<title>${title} #${displayApplicationCode(row, 'reimbursement')}</title>
 <style>
   @page { size: A4 landscape; margin: 6mm 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1398,7 +1426,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" colspan="2">报销日期</td>
     <td colspan="3">${reimburseDate || '　年　月　日'}</td>
     <td colspan="2" class="label">编　号</td>
-    <td colspan="${totalCols - 7}">#${row.id || ''}</td>
+    <td colspan="${totalCols - 7}">#${displayApplicationCode(row, 'reimbursement')}</td>
   </tr>
   <tr>
     <td class="label" colspan="2">部　门</td>
@@ -1418,11 +1446,11 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
   <tr>
     <td colspan="2" rowspan="2" class="label" style="background:#fafafa;">报销<br>总额</td>
     <td colspan="${totalCols - 6}" rowspan="2" style="text-align:center;border-right:1px solid #000;">
-      <div style="font-weight:bold;font-size:14px;">（大写） ${numberToCN(String(amount))}</div>
-      <div style="font-weight:bold;font-size:14px;margin-top:6px;">¥ ${money(amount)}</div>
+      <div style="font-weight:bold;font-size:14px;">（大写） ${amount ? numberToCN(String(amount)) : ''}</div>
+      <div style="font-weight:bold;font-size:14px;margin-top:6px;">${amount ? `¥ ${money(amount)}` : ''}</div>
     </td>
     <td colspan="2" class="label" style="background:#fafafa;">预借金额</td>
-    <td colspan="2" style="text-align:right;font-weight:bold;font-size:13px;">¥ ${money(preBorrowedAmount)}</td>
+    <td colspan="2" style="text-align:right;font-weight:bold;font-size:13px;">${preBorrowedAmount ? `¥ ${money(preBorrowedAmount)}` : ''}</td>
   </tr>
   <tr>
     <td colspan="2" class="label" style="background:#fafafa;">退／补金额</td>
@@ -1638,7 +1666,7 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>请假单 #${row.id}</title>
+<title>请假单 #${displayApplicationCode(row, 'leave')}</title>
 <style>
   @page { size: A4 portrait; margin: 8mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }

@@ -202,7 +202,7 @@
               <el-row :gutter="20">
                 <el-col :span="8">
                   <el-form-item label="补助金额">
-                    <el-input :model-value="segment.allowanceAmount.toFixed(2)" readonly>
+                    <el-input :model-value="segment.allowanceAmount ? Number(segment.allowanceAmount).toFixed(2) : ''" readonly>
                       <template #prefix>¥</template>
                       <template #append>自动</template>
                     </el-input>
@@ -528,7 +528,7 @@ const totalAmount = computed(() => {
   return Math.round(sum * 100) / 100
 })
 
-const totalAmountText = computed(() => totalAmount.value.toFixed(2))
+const totalAmountText = computed(() => totalAmount.value ? totalAmount.value.toFixed(2) : '')
 
 const loadApprovers = async () => {
   try {

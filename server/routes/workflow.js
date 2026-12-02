@@ -9,6 +9,7 @@ import { getRealName } from '../utils/identity.js';
 import { requireRole, isBuiltinAdmin } from '../middleware/auth.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
+import { nextApplicationCode } from '../utils/applicationCode.js';
 
 const router = express.Router();
 
@@ -257,14 +258,16 @@ router.post("/projects", async (req, res) => {
       const endDateVal = req.body.endDate || req.body.end_date || new Date().toISOString().slice(0, 10);
       const expireAt = req.body.expireAt || req.body.expire_at || null;
       const projectCode = 'PRJ' + String(Date.now()).slice(-6);
+      const applicationCode = await nextApplicationCode(pool, 'project');
       const now = new Date();
 
       // 主表：不再写 approver/审批字段；status 依模式而定
       const [result] = await pool.query(
         `INSERT INTO project_applications
-         (project_code, project_name, applicant_id, applicant_name, department, project_type, priority, budget, start_date, end_date, description, objectives, collaboration_mode, status, close_status, expire_at, attachments, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
+         (application_code, project_code, project_name, applicant_id, applicant_name, department, project_type, priority, budget, start_date, end_date, description, objectives, collaboration_mode, status, close_status, expire_at, attachments, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
         [
+          applicationCode,
           projectCode,
           title,
           applicantIdVal || '',
@@ -336,7 +339,7 @@ router.post("/projects", async (req, res) => {
 
       return res.json({
         success: true,
-        data: { id: appId, status: 'processing' }
+        data: { id: appId, applicationCode, status: 'processing' }
       });
     }
 
@@ -389,13 +392,15 @@ router.post("/projects", async (req, res) => {
     // 当前审批人：默认即用户所选审批人，用于审批权限校验与「我收到的」可见性
     const currentApproversVal = approverNameVal || '';
     const projectCode = 'PRJ' + String(Date.now()).slice(-6);
+    const applicationCode = await nextApplicationCode(pool, 'project');
     const now = new Date();
 
     const [result] = await pool.query(
-      `INSERT INTO project_applications
-       (project_code, project_name, applicant_id, applicant_name, department, project_type, priority, budget, start_date, end_date, description, objectives, team_members, resources, project_link, approver, approver_id, current_approvers, participating_departments, status, current_step, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?)`,
+       `INSERT INTO project_applications
+       (application_code, project_code, project_name, applicant_id, applicant_name, department, project_type, priority, budget, start_date, end_date, description, objectives, team_members, resources, project_link, approver, approver_id, current_approvers, participating_departments, status, current_step, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?)`,
       [
+        applicationCode,
         projectCode,
         projectName || project_name || '',
         applicantIdVal || '',
@@ -446,6 +451,7 @@ router.post("/projects", async (req, res) => {
       success: true,
       data: {
         id: result.insertId,
+        applicationCode,
         status: 'pending'
       }
     });
@@ -945,6 +951,7 @@ router.post("/business-trips", async (req, res) => {
     }
 
     const tripCode = 'TRP' + String(Date.now()).slice(-6);
+    const applicationCode = await nextApplicationCode(pool, 'businessTrip');
     const now = new Date();
     const finalStartDate = startDate || start_date || null;
     const finalEndDate = endDate || end_date || null;
@@ -960,9 +967,10 @@ router.post("/business-trips", async (req, res) => {
 
     const [result] = await pool.query(
        `INSERT INTO business_trip_applications
-        (trip_code, applicant_id, applicant_name, department, destination, is_urgent, start_date, end_date, days, purpose, estimated_cost, itinerary, cost_breakdown, accommodation, transport, accompany_persons, customer_info, is_supplementary, supplementary_reason, status, current_step, approver, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, ?)`,
+        (application_code, trip_code, applicant_id, applicant_name, department, destination, is_urgent, start_date, end_date, days, purpose, estimated_cost, itinerary, cost_breakdown, accommodation, transport, accompany_persons, customer_info, is_supplementary, supplementary_reason, status, current_step, approver, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, ?)`,
       [
+        applicationCode,
         tripCode,
         applicantIdVal || '',
         applicantNameVal || '未知申请人',
@@ -1001,6 +1009,7 @@ router.post("/business-trips", async (req, res) => {
       success: true,
       data: {
         id: result.insertId,
+        applicationCode,
         status: 'pending'
       }
     });

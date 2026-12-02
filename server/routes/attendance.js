@@ -6,6 +6,7 @@ import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
+import { nextApplicationCode } from '../utils/applicationCode.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
 
 // 请假审批：仅当前审批人或管理角色可操作
@@ -173,9 +174,10 @@ router.post('/leave-applications', async (req, res) => {
   try {
     const { pool } = req.app.locals;
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const applicationCode = await nextApplicationCode(pool, 'leave');
     const [ins] = await pool.execute(
-      'INSERT INTO leave_applications (applicant, leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [applicant, leaveType, startDate, endDate, days, reason, approver, attachments || null, halfDayPeriod || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
+      'INSERT INTO leave_applications (application_code, applicant, leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [applicationCode, applicant, leaveType, startDate, endDate, days, reason, approver, attachments || null, halfDayPeriod || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
 
     // approver 已校验非空，直接发通知与审批记录
@@ -197,7 +199,7 @@ router.post('/leave-applications', async (req, res) => {
       actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || ''
     });
 
-    res.json({ success: true, message: '请假申请提交成功' });
+    res.json({ success: true, message: '请假申请提交成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
     console.error('提交请假申请失败:', error);
     res.status(500).json({ success: false, message: '提交请假申请失败' });

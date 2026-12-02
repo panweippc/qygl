@@ -430,8 +430,8 @@
 
     <el-dialog v-model="statDetailDialogVisible" :title="statDetailTitle" width="800px" :modal="false">
       <el-table :data="statDetailRecords" style="width: 100%">
-        <el-table-column prop="id" label="编号" width="80">
-          <template #default="{ row }">#{{ row.id }}</template>
+        <el-table-column prop="application_code" label="编号" width="100">
+          <template #default="{ row }">#{{ displayApplicationCode(row, row._type) }}</template>
         </el-table-column>
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
@@ -542,7 +542,7 @@
     <el-dialog v-model="detailDialogVisible" title="申请详情" width="600px" class="custom-dialog" :modal="false">
       <div class="detail-content" v-if="currentDetailItem">
         <div class="detail-header">
-          <span class="detail-id">申请编号：#{{ currentDetailItem.seqNo || currentDetailItem.id }}</span>
+          <span class="detail-id">申请编号：#{{ displayApplicationCode(currentDetailItem, currentDetailType) }}</span>
           <span :class="['detail-status', getStatusClass(currentDetailItem.status)]">{{ getStatusText(currentDetailItem.status) }}</span>
         </div>
         <div class="detail-body">
@@ -728,7 +728,7 @@
     <el-dialog v-model="distributeDialogVisible" title="申请下发" width="500px" class="custom-dialog" :modal="false">
       <div class="distribute-content" v-if="currentDistributeItem">
         <div class="distribute-info">
-          <p><strong>申请编号：</strong>#{{ currentDistributeItem.seqNo || currentDistributeItem.id }}</p>
+          <p><strong>申请编号：</strong>#{{ displayApplicationCode(currentDistributeItem, currentDistributeType) }}</p>
           <p><strong>申请类型：</strong>
             <span v-if="currentDistributeType === 'leave'">请假申请</span>
             <span v-else-if="currentDistributeType === 'reimbursement'">报销申请</span>
@@ -821,6 +821,7 @@ import {
   getApprovalTypeName,
   getApplicationTypeLabel,
   getDetailFields,
+  displayApplicationCode,
   getStatDetailTypeLabel,
   getStatDetailName,
   exportToCSV,

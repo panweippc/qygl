@@ -44,7 +44,7 @@
         </el-table-column>
         <el-table-column prop="estimated_cost" label="预估费用" width="120">
           <template #default="{ row }">
-            ¥{{ formatMoney(row.estimated_cost) }}
+            {{ formatMoney(row.estimated_cost) }}
           </template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
@@ -98,7 +98,7 @@
         <p><strong>目的地：</strong>{{ currentRow?.destination }}</p>
         <p><strong>申请人：</strong>{{ currentRow?.applicant_name }}</p>
         <p><strong>出差天数：</strong>{{ currentRow?.days }}天</p>
-        <p><strong>预估费用：</strong>¥{{ formatMoney(currentRow?.estimated_cost) }}</p>
+        <p><strong>预估费用：</strong>{{ formatMoney(currentRow?.estimated_cost) }}</p>
       </div>
       <el-form :model="approveForm" label-width="80px">
         <el-form-item label="审批意见">
@@ -132,7 +132,7 @@
         <el-descriptions-item label="出差天数">{{ detailData.days }}天</el-descriptions-item>
         <el-descriptions-item label="开始日期">{{ detailData.start_date }}</el-descriptions-item>
         <el-descriptions-item label="结束日期">{{ detailData.end_date }}</el-descriptions-item>
-        <el-descriptions-item label="预估费用">¥{{ formatMoney(detailData.estimated_cost) }}</el-descriptions-item>
+        <el-descriptions-item label="预估费用">{{ formatMoney(detailData.estimated_cost) }}</el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="getStatusType(detailData.status)">{{ getStatusText(detailData.status) }}</el-tag>
         </el-descriptions-item>
@@ -167,10 +167,10 @@
       <div style="margin-top: 20px;">
         <h4>费用明细</h4>
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="交通费">¥{{ formatMoney(detailData.cost_breakdown?.transport) }}</el-descriptions-item>
-          <el-descriptions-item label="住宿费">¥{{ formatMoney(detailData.cost_breakdown?.accommodation) }}</el-descriptions-item>
-          <el-descriptions-item label="餐饮费">¥{{ formatMoney(detailData.cost_breakdown?.meals) }}</el-descriptions-item>
-          <el-descriptions-item label="其他费用">¥{{ formatMoney(detailData.cost_breakdown?.other) }}</el-descriptions-item>
+          <el-descriptions-item label="交通费">{{ formatMoney(detailData.cost_breakdown?.transport) }}</el-descriptions-item>
+          <el-descriptions-item label="住宿费">{{ formatMoney(detailData.cost_breakdown?.accommodation) }}</el-descriptions-item>
+          <el-descriptions-item label="餐饮费">{{ formatMoney(detailData.cost_breakdown?.meals) }}</el-descriptions-item>
+          <el-descriptions-item label="其他费用">{{ formatMoney(detailData.cost_breakdown?.other) }}</el-descriptions-item>
         </el-descriptions>
       </div>
       
@@ -256,10 +256,10 @@ const getStatusText = (status: string) => {
   return map[status] || status;
 };
 
-// 格式化金额
+// 格式化金额：无值或为 0 时留空，有值时带 ¥ 符号并保留两位小数
 const formatMoney = (amount: number) => {
-  if (!amount) return '0.00';
-  return amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (amount === null || amount === undefined || !Number(amount)) return '';
+  return `¥${Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 // 格式化日期

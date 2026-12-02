@@ -6,6 +6,7 @@ import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
+import { nextApplicationCode } from '../utils/applicationCode.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
 
 // 会议审批：仅当前审批人或管理角色可操作
@@ -164,16 +165,17 @@ router.post('/meetings', async (req, res) => {
   try {
     const { pool } = req.app.locals;
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const applicationCode = await nextApplicationCode(pool, 'meeting');
     const [ins] = await pool.execute(
-      'INSERT INTO meetings (title, organizer, meetingDate, meetingTime, location, participants, agenda, approver, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [title, organizer, meetingDate, meetingTime, location, participants, agenda, approver, supp ? 1 : 0, supplementaryReason || null, '待审批', now]
+      'INSERT INTO meetings (application_code, title, organizer, meetingDate, meetingTime, location, participants, agenda, approver, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [applicationCode, title, organizer, meetingDate, meetingTime, location, participants, agenda, approver, supp ? 1 : 0, supplementaryReason || null, '待审批', now]
     );
 
     await createNotification(pool, { userId: approver, title: '会议审批提醒', content: `${organizer} 发起了会议"${title}"，请审批`, type: 'approval' });
     await createOperationLog(pool, { username: organizer, action: 'submit', module: 'meeting', targetName: `会议"${title}"`, detail: `提交给${approver}审批` });
     await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: ins.insertId, actor: organizer, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
 
-    res.json({ success: true, message: '会议创建成功' });
+    res.json({ success: true, message: '会议创建成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
     console.error('创建会议失败:', error);
     res.status(500).json({ success: false, message: '创建会议失败' });

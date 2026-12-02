@@ -5,6 +5,7 @@ import { createNotification, createOperationLog, getOperator } from '../utils/au
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
+import { nextApplicationCode } from '../utils/applicationCode.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
 
 // ---- 报销/招待费数据访问控制：申请人本人 + 财务/总经理 可见 ----
@@ -168,9 +169,10 @@ router.post('/reimbursements', async (req, res) => {
   try {
     const { pool } = req.app.locals;
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const applicationCode = await nextApplicationCode(pool, 'reimbursement');
     const [ins] = await pool.execute(
-      'INSERT INTO reimbursements (applicant, reimburseType, amount, reimburseDate, reason, approver, attachments, detail, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [applicant, reimburseType, amount, reimburseDate, reason, approver, attachments || null, detail ? JSON.stringify(detail) : null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
+      'INSERT INTO reimbursements (application_code, applicant, reimburseType, amount, reimburseDate, reason, approver, attachments, detail, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [applicationCode, applicant, reimburseType, amount, reimburseDate, reason, approver, attachments || null, detail ? JSON.stringify(detail) : null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
 
     await createNotification(pool, {
@@ -179,7 +181,7 @@ router.post('/reimbursements', async (req, res) => {
     await createOperationLog(pool, { username: applicant, action: 'submit', module: 'reimbursement', targetName: `${reimburseType}报销(${amount}元)`, detail: `提交给${approver}审批` });
     await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
 
-    res.json({ success: true, message: '报销申请提交成功' });
+    res.json({ success: true, message: '报销申请提交成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
     console.error('提交报销申请失败:', error);
     res.status(500).json({ success: false, message: '提交报销申请失败' });

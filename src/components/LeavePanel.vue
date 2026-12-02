@@ -95,9 +95,9 @@
         stripe
         fit
       >
-        <el-table-column prop="seqNo" label="申请编号" width="100">
+        <el-table-column prop="application_code" label="申请编号" width="100">
           <template #default="{ row }">
-            <span class="id-badge">#{{ row.seqNo }}</span>
+            <span class="id-badge">#{{ row.application_code || row.seqNo || row.id }}</span>
           </template>
         </el-table-column>
         <el-table-column label="申请人">
@@ -242,7 +242,7 @@
     <div v-else class="card-view">
       <div class="record-card" v-for="row in filteredLeaveRecords" :key="row.id">
         <div class="card-header">
-          <span class="card-id">#{{ row.id }}</span>
+          <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
           <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
         </div>
         <div class="card-body">
@@ -681,7 +681,7 @@ const filteredLeaveRecords = computed(() => {
       const db = new Date(b.submitDate || b.createdAt || 0).getTime()
       return db - da
     })
-    .map((r, idx, arr) => ({ ...r, seqNo: arr.length - idx }))
+    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || arr.length - idx }))
 })
 
 const getDistributedUsersForApplication = (applicationId: number, applicationType: string) => {
@@ -883,7 +883,7 @@ const exportLeaveData = () => {
     data,
     fileName,
     ['申请编号', '申请人', '请假类型', '开始日期', '结束日期', '请假天数', '请假原因', '审批状态', '审批人', '提交时间'],
-    ['seqNo', 'applicant', 'leaveType', 'startDate', 'endDate', 'days', 'reason', 'status', 'approver', 'submitDate']
+    ['application_code', 'applicant', 'leaveType', 'startDate', 'endDate', 'days', 'reason', 'status', 'approver', 'submitDate']
   )
 }
 

@@ -5,6 +5,7 @@ import { createNotification, createOperationLog, getOperator } from '../utils/au
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
+import { nextApplicationCode } from '../utils/applicationCode.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
 
 // ---- 招待费数据访问控制：申请人本人 + 财务/总经理 可见 ----
@@ -191,14 +192,15 @@ router.post('/entertainment-expenses', async (req, res) => {
     // 金额处理：null/空/非数字一律为0，避免数据库超出范围
     const safeAmount = expenseAmount === null || expenseAmount === undefined || expenseAmount === '' || isNaN(Number(expenseAmount))
       ? 0 : Number(expenseAmount);
+    const applicationCode = await nextApplicationCode(pool, 'entertainment');
     const [ins] = await pool.execute(
-      'INSERT INTO entertainment_expenses (applicant, guestName, guestUnit, location, guestCount, expenseType, expenseAmount, expenseDate, purpose, approver, attachments, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [applicant, guestName, guestUnit || '', location || '', guestCount || 1, expenseType, safeAmount, expenseDate, purpose, approver, attachments || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
+      'INSERT INTO entertainment_expenses (application_code, applicant, guestName, guestUnit, location, guestCount, expenseType, expenseAmount, expenseDate, purpose, approver, attachments, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [applicationCode, applicant, guestName, guestUnit || '', location || '', guestCount || 1, expenseType, safeAmount, expenseDate, purpose, approver, attachments || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
     await createNotification(pool, { userId: approver, title: '业务招待费审批提醒', content: `${applicant} 提交了${safeAmount}元的${expenseType}招待申请，请审批`, type: 'approval' });
     await createOperationLog(pool, { username: applicant, action: 'submit', module: 'entertainment', targetName: `${expenseType}招待(${safeAmount}元)`, detail: `提交给${approver}审批` });
     await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
-    res.json({ success: true, message: '业务招待费申请提交成功' });
+    res.json({ success: true, message: '业务招待费申请提交成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
     console.error('提交业务招待费申请失败:', error);
     res.status(500).json({ success: false, message: '提交业务招待费申请失败' });

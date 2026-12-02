@@ -95,9 +95,9 @@
         stripe
         fit
       >
-        <el-table-column prop="seqNo" label="会议编号" width="100">
+        <el-table-column prop="application_code" label="会议编号" width="100">
           <template #default="{ row }">
-            <span class="id-badge">#{{ row.seqNo }}</span>
+            <span class="id-badge">#{{ row.application_code || row.seqNo || row.id }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="title" label="会议主题" min-width="150"></el-table-column>
@@ -218,7 +218,7 @@
     <div v-else class="card-view">
       <div class="record-card" v-for="row in filteredMeetingRecords" :key="row.id">
         <div class="card-header">
-          <span class="card-id">#{{ row.id }}</span>
+          <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
           <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
         </div>
         <div class="card-body">
@@ -657,7 +657,7 @@ const filteredMeetingRecords = computed(() => {
       const db = new Date(b.submitDate || b.createdAt || 0).getTime()
       return db - da
     })
-    .map((r, idx, arr) => ({ ...r, seqNo: arr.length - idx }))
+    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || arr.length - idx }))
 })
 
 const loadMeetingRecords = async () => {
@@ -857,7 +857,7 @@ const exportMeetingData = () => {
     data,
     fileName,
     ['会议编号', '组织者', '会议主题', '会议日期', '会议时间', '会议地点', '参会人员', '会议议程', '审批状态', '审批人', '创建时间'],
-    ['seqNo', 'organizer', 'title', 'meetingDate', 'meetingTime', 'location', 'participants', 'agenda', 'status', 'approver', 'submitDate']
+    ['application_code', 'organizer', 'title', 'meetingDate', 'meetingTime', 'location', 'participants', 'agenda', 'status', 'approver', 'submitDate']
   )
 }
 
