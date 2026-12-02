@@ -477,7 +477,7 @@ const uploadFile = async (file: any): Promise<{name: string, url: string, type: 
     formData.append('attachment', '1')
     const userId = getCurrentUserId()
     if (userId) formData.append('uploaderId', String(userId))
-    const response = await fetch('/api/upload', { method: 'POST', body: formData })
+    const response = await fetch('/api/upload?biz=monthly-report', { method: 'POST', body: formData })
     const data = await response.json()
     if (data.success && data.data.length > 0) {
       return {

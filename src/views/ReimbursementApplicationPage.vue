@@ -225,26 +225,26 @@
               </el-row>
 
               <el-row :gutter="20">
-                <el-col :span="8">
-                  <el-form-item label="其他费用类型">
-                    <el-select v-model="segment.otherFeeType" filterable clearable placeholder="请选择或搜索费用类型" style="width:100%">
-                      <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
-                        <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
-                      </el-option-group>
-                    </el-select>
-                  </el-form-item>
-                </el-col>
-                <el-col :span="8">
-                  <el-form-item label="其他费用金额">
-                    <el-input v-model.number="segment.otherAmount" type="number" placeholder="请输入金额">
-                      <template #prefix>¥</template>
-                    </el-input>
-                  </el-form-item>
-                </el-col>
-                <el-col v-if="segment.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE" :span="8">
-                  <el-form-item label="费用说明">
-                    <el-input v-model="segment.otherFeeNote" placeholder="请写明具体费用内容，便于财务审核" />
-                  </el-form-item>
+                <el-col :span="24">
+                  <div class="other-fees-block">
+                    <div class="other-fees-title">
+                      <span>其他费用（一段行程可填写多项）</span>
+                      <el-button type="primary" link size="small" @click="addOtherFee(segment)">＋ 添加一项费用</el-button>
+                    </div>
+                    <div v-for="(fee, feeIdx) in segment.otherFees" :key="feeIdx" class="other-fee-row">
+                      <el-select v-model="fee.type" filterable clearable placeholder="请选择或搜索费用类型" style="width:220px">
+                        <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
+                          <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
+                        </el-option-group>
+                      </el-select>
+                      <el-input v-model.number="fee.amount" type="number" placeholder="金额" style="width:130px">
+                        <template #prefix>¥</template>
+                      </el-input>
+                      <el-input v-if="fee.type === REIMBURSEMENT_OTHER_FEE_TYPE" v-model="fee.note" placeholder="请写明具体费用内容，便于财务审核" style="flex:1" />
+                      <el-button type="danger" text size="small" @click="removeOtherFee(segment, feeIdx)">删除</el-button>
+                    </div>
+                    <div v-if="segment.otherFees.length === 0" class="other-fees-empty">暂无其他费用，点击右上角添加</div>
+                  </div>
                 </el-col>
               </el-row>
             </div>
@@ -295,8 +295,22 @@
                 accept=".jpg,.jpeg,.png,.gif,.bmp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md"
               >
                 <el-button type="primary" plain>选择文件</el-button>
+                <template #file="{ file }">
+                  <div class="attachment-item">
+                    <span class="attachment-name" :title="file.name">{{ file.name }}</span>
+                    <el-select v-model="file.category" placeholder="选择费用分类" size="small" clearable style="width:170px">
+                      <el-option label="交通" value="交通" />
+                      <el-option label="住宿费用" value="住宿费用" />
+                      <el-option label="市内交通" value="市内交通" />
+                      <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
+                        <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
+                      </el-option-group>
+                    </el-select>
+                    <el-button type="danger" text size="small" @click="removeAttachment(file)">移除</el-button>
+                  </div>
+                </template>
                 <template #tip>
-                  <div class="el-upload__tip">支持上传发票、行程单、收据等凭证，单个文件不超过50MB</div>
+                  <div class="el-upload__tip">支持上传发票、行程单、收据等凭证，单个文件不超过50MB。请为每个附件选择费用分类，便于自动统计各类单据张数</div>
                 </template>
               </el-upload>
             </el-form-item>
@@ -408,10 +422,32 @@ const createSegment = () => ({
   allowanceAmount: 0,
   lodgingAmount: 0,
   localTransportAmount: 0,
-  otherAmount: 0,
-  otherFeeType: '',
-  otherFeeNote: ''
+  otherFees: [] as { type: string; amount: number; note: string }[]
 })
+
+const createOtherFee = () => ({ type: '', amount: 0, note: '' })
+
+// 兼容旧数据：一段一个 otherFeeType/otherAmount/otherFeeNote → otherFees 数组
+const normalizeOtherFees = (seg: any) => {
+  if (!seg) return
+  if (!Array.isArray(seg.otherFees)) {
+    seg.otherFees = (seg.otherFeeType || Number(seg.otherAmount))
+      ? [{ type: String(seg.otherFeeType || ''), amount: Number(seg.otherAmount) || 0, note: String(seg.otherFeeNote || '') }]
+      : []
+  } else {
+    seg.otherFees = seg.otherFees.map((f: any) => ({
+      type: String(f?.type || ''),
+      amount: Number(f?.amount) || 0,
+      note: String(f?.note || '')
+    }))
+  }
+  delete seg.otherFeeType
+  delete seg.otherAmount
+  delete seg.otherFeeNote
+}
+
+const addOtherFee = (seg: any) => { seg.otherFees.push(createOtherFee()) }
+const removeOtherFee = (seg: any, idx: number) => { seg.otherFees.splice(idx, 1) }
 
 const form = reactive({
   reimburseType: '',
@@ -487,7 +523,7 @@ const totalAmount = computed(() => {
       + (Number(seg.allowanceAmount) || 0)
       + (Number(seg.lodgingAmount) || 0)
       + (Number(seg.localTransportAmount) || 0)
-      + (Number(seg.otherAmount) || 0)
+      + (seg.otherFees || []).reduce((s: number, f: any) => s + (Number(f.amount) || 0), 0)
   }, 0)
   return Math.round(sum * 100) / 100
 })
@@ -539,6 +575,30 @@ const loadForEdit = async () => {
         // 补录开关需为布尔值，数据库返回 0/1
         form.isSupplementary = !!Number(rec.is_supplementary || 0)
         form.supplementaryReason = rec.supplementary_reason || ''
+        // 兼容旧数据：其他费用三字段 → otherFees 数组
+        try {
+          const rawDetail: any = (form as any).detail
+          const detailObj = typeof rawDetail === 'string' ? JSON.parse(rawDetail) : rawDetail
+          if (Array.isArray(detailObj?.segments)) {
+            detailObj.segments.forEach(normalizeOtherFees)
+            ;(form as any).detail = detailObj
+          }
+        } catch {}
+        // 附件回填（含费用分类），仅用于展示分类，重新提交仍以新上传为准
+        try {
+          const rawAtt: any = rec.attachments
+          const attArr = typeof rawAtt === 'string' ? JSON.parse(rawAtt) : rawAtt
+          if (Array.isArray(attArr)) {
+            fileList.value = attArr.map((f: any, i: number) => ({
+              uid: Date.now() + i,
+              name: f.name,
+              url: f.url,
+              size: f.size,
+              status: 'success',
+              category: f.category || ''
+            }))
+          }
+        } catch {}
       }
     }
   } catch (error) {
@@ -554,11 +614,11 @@ const submitForm = async () => {
         ElMessage.warning('合计金额必须大于0')
         return
       }
-      const missingNoteIndex = form.detail.segments.findIndex(
-        (seg: any) => seg.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE && !(seg.otherFeeNote || '').trim()
+      const missingNote = form.detail.segments.some((seg: any) =>
+        (seg.otherFees || []).some((f: any) => f.type === REIMBURSEMENT_OTHER_FEE_TYPE && !(f.note || '').trim())
       )
-      if (missingNoteIndex >= 0) {
-        ElMessage.warning(`第${missingNoteIndex + 1}段选择了「其他」，请填写费用说明`)
+      if (missingNote) {
+        ElMessage.warning('选择了「其他（请注明）」的费用项必须填写费用说明')
         return
       }
       submitting.value = true
@@ -567,12 +627,19 @@ const submitForm = async () => {
         let attachments = null
         if (fileList.value.length > 0) {
           const files = fileList.value.map((item: any) => item.raw).filter(Boolean) as File[]
-          const uploadRes = await uploadAttachmentFiles(files, currentUser.value?.id)
-          if (!uploadRes.success) {
+          const uploadRes = files.length > 0 ? await uploadAttachmentFiles(files, currentUser.value?.id, 'reimbursement') : null
+          if (uploadRes && !uploadRes.success) {
             ElMessage.error(uploadRes.message || '附件上传失败')
             return
           }
-          attachments = JSON.stringify(uploadRes.data || [])
+          // 已上传附件（编辑回填、无 raw）保留；新上传按选择顺序合并用户选的费用分类
+          const existing = fileList.value.filter((item: any) => item.url && !item.raw)
+          const newItems = fileList.value.filter((item: any) => item.raw)
+          const attArr = [
+            ...existing.map((item: any) => ({ name: item.name, url: item.url, size: item.size, category: item.category || '' })),
+            ...((uploadRes?.data || []) as any[]).map((f: any, i: number) => ({ ...f, category: newItems[i]?.category || '' }))
+          ]
+          if (attArr.length > 0) attachments = JSON.stringify(attArr)
         }
         const data = {
           applicant: username,
@@ -612,6 +679,10 @@ const onFileExceed = () => {
 
 const handleFileChange = (file: any, files: any[]) => {
   fileList.value = files
+}
+
+const removeAttachment = (file: any) => {
+  fileList.value = fileList.value.filter((item: any) => item.uid !== file.uid)
 }
 
 const goBack = () => { router.back() }
@@ -661,4 +732,10 @@ onMounted(async () => {
   font-weight: 600;
   color: #1E5AA8;
 }
+.other-fees-block { border: 1px dashed #d0d7e5; border-radius: 6px; padding: 10px 12px; background: #fff; }
+.other-fees-title { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #606266; font-weight: 600; margin-bottom: 6px; }
+.other-fee-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.other-fees-empty { font-size: 12px; color: #b0b6c0; padding: 4px 0; }
+.attachment-item { display: flex; align-items: center; gap: 8px; width: 100%; }
+.attachment-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 </style>

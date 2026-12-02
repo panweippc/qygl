@@ -372,7 +372,7 @@ const uploadFile = async (file: any): Promise<{ name: string; url: string; type:
     try {
       const formData = new FormData()
       formData.append('file', file.raw, file.name)
-      const response = await fetch('/api/upload', { method: 'POST', body: formData })
+      const response = await fetch('/api/upload?biz=resource', { method: 'POST', body: formData })
       const data = await response.json()
       if (data.success && data.data.length > 0) return { name: file.name, url: data.data[0].url, type: file.raw.type || '', size: file.raw.size || 0 }
       throw new Error(data.message || '文件上传失败')

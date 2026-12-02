@@ -334,10 +334,16 @@ const buildReimbursementDetailFields = (item: any): Record<string, string> => {
     if (segs.length > 0) {
       const lines = segs.map((s: any, i: number) => {
         const base = `第${i + 1}段：${s.departureDate || s.departureTime || ''} ${s.departureLocation || ''} → ${s.arrivalDate || s.arrivalTime || ''} ${s.arrivalLocation || ''}${s.days ? `（${s.days}天）` : ''}`
-        const otherAmt = Number(s.otherAmount) || 0
-        if (!otherAmt) return base
-        const label = otherFeeCellText(s) || '其他费用'
-        return `${base}（其他费用：${label} ¥${otherAmt.toFixed(2)}）`
+        const toFee = (f: any) => ({
+          label: otherFeeCellText(f.type !== undefined ? { otherFeeType: f.type, otherFeeNote: f.note } : f) || '其他费用',
+          amount: Number(f.amount ?? f.otherAmount) || 0
+        })
+        const feeList = Array.isArray(s.otherFees)
+          ? s.otherFees.map(toFee)
+          : (s.otherFeeType || Number(s.otherAmount) ? [toFee(s)] : [])
+        const parts = feeList.filter(f => f.amount).map(f => `${f.label} ¥${f.amount.toFixed(2)}`)
+        if (!parts.length) return base
+        return `${base}（其他费用：${parts.join('、')}）`
       })
       extra['行程安排'] = lines.join('\n')
     }
@@ -1098,12 +1104,64 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
   while (segments.length < 4) segments.push({})
   segments = segments.slice(0, 4)
 
+  // 其他费用多选兼容：旧单三字段 → 单元素数组；新单直接用 otherFees
+  const normalizeFeeList = (s: any): { type: string; amount: number; note: string }[] => {
+    if (Array.isArray(s?.otherFees)) {
+      return s.otherFees
+        .map((f: any) => ({ type: String(f?.type || ''), amount: Number(f?.amount) || 0, note: String(f?.note || '') }))
+        .filter((f: any) => f.type || f.amount)
+    }
+    if (s?.otherFeeType || Number(s?.otherAmount)) {
+      return [{ type: String(s.otherFeeType || ''), amount: Number(s.otherAmount) || 0, note: String(s.otherFeeNote || '') }]
+    }
+    return []
+  }
+  const hasNewStructure = segments.some((s: any) => Array.isArray(s?.otherFees))
+  // 动态列：固定「住宿费用 + 市内交通」，其余按各段费用类型首次出现顺序生成，用户选什么显示什么
+  const feeColumnName = (f: any) => {
+    const raw = f.type === REIMBURSEMENT_OTHER_FEE_TYPE ? (f.note || '其他') : f.type
+    return String(raw || '').trim()
+  }
+  const dynamicTypes: string[] = []
+  if (hasNewStructure) {
+    segments.forEach((s: any) => normalizeFeeList(s).forEach((f: any) => {
+      const name = feeColumnName(f)
+      if (name && !dynamicTypes.includes(name)) dynamicTypes.push(name)
+    }))
+  }
+  const dynCount = dynamicTypes.length
+  const totalCols = hasNewStructure ? 18 + dynCount : 21
+  const feeAmount = (s: any, type: string) => normalizeFeeList(s)
+    .filter((f: any) => feeColumnName(f) === type)
+    .reduce((sum: number, f: any) => sum + f.amount, 0)
+  const feeTotal = (type: string) => segments.reduce((sum: number, s: any) => sum + feeAmount(s, type), 0)
+  // 附件费用分类统计：来自提交时存入 attachments 的 category 字段
+  let attachmentCategories: string[] = []
+  try {
+    const rawAtt: any = row.attachments
+    const arr = typeof rawAtt === 'string' ? JSON.parse(rawAtt) : rawAtt
+    if (Array.isArray(arr)) attachmentCategories = arr.map((f: any) => String(f?.category || '').trim())
+  } catch {}
+  const countCategory = (cat: string) => attachmentCategories.filter(c => c === cat).length
+
   const totalDays = segments.reduce((sum: number, s: any) => sum + (Number(s.days) || 0), 0)
   const transportTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.transportAmount) || 0), 0)
   const allowanceTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.allowanceAmount) || 0), 0)
   const lodgingTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.lodgingAmount) || 0), 0)
   const localTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.localTransportAmount) || 0), 0)
   const otherTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.otherAmount) || 0), 0)
+  // 其他费用按类型自动归列：油费 / 临时停车费 / 其他（其余类型保留类型标签，不丢数据）
+  const classifyOther = (s: any): 'oil' | 'parking' | 'other' => {
+    const text = `${String(s?.otherFeeType || '')} ${String(s?.otherFeeNote || '')}`
+    if (/油费|加油|燃油|汽油|柴油/.test(text)) return 'oil'
+    if (/停车/.test(text)) return 'parking'
+    return 'other'
+  }
+  const sumOtherBy = (bucket: 'oil' | 'parking' | 'other') =>
+    segments.reduce((sum: number, s: any) => sum + (classifyOther(s) === bucket ? (Number(s.otherAmount) || 0) : 0), 0)
+  const oilTotal = sumOtherBy('oil')
+  const parkingTotal = sumOtherBy('parking')
+  const miscTotal = sumOtherBy('other')
   const preBorrowedAmount = d.preBorrowedAmount || 0
   // 退/补金额优先用手动输入值，未填写时兼容自动计算
   const refundAmount = (d.refundAmount !== undefined && d.refundAmount !== null && d.refundAmount !== '')
@@ -1119,14 +1177,14 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     if (m) return `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日 ${m[4]}:${m[5]}`
     return formatDateCN(dt)
   }
-  const segHeader = `
+  const legacySegHeader = `
   <tr style="background:#fafafa;font-weight:bold;">
     <td class="label" style="text-align:center;" rowspan="2">段</td>
     <td colspan="4" class="label" style="text-align:center;">出发</td>
     <td colspan="5" class="label" style="text-align:center;">到达</td>
-    <td colspan="3" class="label" style="text-align:center;">交通</td>
-    <td colspan="2" class="label" style="text-align:center;">出差补助</td>
-    <td colspan="3" class="label" style="text-align:center;">其他费用金额</td>
+    <td colspan="2" class="label" style="text-align:center;">交通</td>
+    <td colspan="3" class="label" style="text-align:center;">出差补助</td>
+    <td colspan="5" class="label" style="text-align:center;">其他费用金额</td>
     <td class="label" style="text-align:center;" rowspan="2">合<br>计</td>
   </tr>
   <tr style="background:#fafafa;font-weight:bold;">
@@ -1140,13 +1198,52 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" style="text-align:center;">天<br>数</td>
     <td class="label" style="text-align:center;">补助<br>标准</td>
     <td class="label" style="text-align:center;">补助<br>金额</td>
-    <td class="label" style="text-align:center;">住<br>宿</td>
-    <td class="label" style="text-align:center;">市<br>内</td>
-    <td class="label" style="text-align:center;">费用类型<br>及金额</td>
+    <td class="label" style="text-align:center;">住宿费用</td>
+    <td class="label" style="text-align:center;">市内交通</td>
+    <td class="label" style="text-align:center;">油费</td>
+    <td class="label" style="text-align:center;">临时<br>停车费</td>
+    <td class="label" style="text-align:center;">其他</td>
   </tr>`
 
-  const segmentRows = segments.map((s: any, i: number) => {
+  const dynamicSegHeader = `
+  <tr style="background:#fafafa;font-weight:bold;">
+    <td class="label" style="text-align:center;" rowspan="2">段</td>
+    <td colspan="4" class="label" style="text-align:center;">出发</td>
+    <td colspan="5" class="label" style="text-align:center;">到达</td>
+    <td colspan="2" class="label" style="text-align:center;">交通</td>
+    <td colspan="3" class="label" style="text-align:center;">出差补助</td>
+    <td colspan="${dynCount + 2}" class="label" style="text-align:center;">其他费用金额</td>
+    <td class="label" style="text-align:center;" rowspan="2">合<br>计</td>
+  </tr>
+  <tr style="background:#fafafa;font-weight:bold;">
+    <td colspan="2" class="label" style="text-align:center;">出发日期</td>
+    <td colspan="2" class="label" style="text-align:center;">出发地点</td>
+    <td colspan="2" class="label" style="text-align:center;">到达日期</td>
+    <td colspan="2" class="label" style="text-align:center;">到达地点</td>
+    <td class="label" style="text-align:center;">人<br>数</td>
+    <td class="label" style="text-align:center;">交通<br>工具</td>
+    <td class="label" style="text-align:center;">交通<br>金额</td>
+    <td class="label" style="text-align:center;">天<br>数</td>
+    <td class="label" style="text-align:center;">补助<br>标准</td>
+    <td class="label" style="text-align:center;">补助<br>金额</td>
+    <td class="label" style="text-align:center;">住宿费用</td>
+    <td class="label" style="text-align:center;">市内交通</td>
+    ${dynamicTypes.map(t => `<td class="label" style="text-align:center;">${escapeHtmlText(t)}</td>`).join('')}
+  </tr>`
+
+  const segHeader = hasNewStructure ? dynamicSegHeader : legacySegHeader
+
+  const legacyFeeCells = (s: any) => {
+    const otherBucket = classifyOther(s)
     const otherLabel = otherFeeCellText(s)
+    return `<td style="text-align:center;">${money(otherBucket === 'oil' ? s.otherAmount : 0)}</td>
+    <td style="text-align:center;">${money(otherBucket === 'parking' ? s.otherAmount : 0)}</td>
+    <td style="text-align:center;">${otherBucket === 'other' && otherLabel ? `${escapeHtmlText(otherLabel)}<br/>` : ''}${money(otherBucket === 'other' ? s.otherAmount : 0)}</td>`
+  }
+  const dynamicFeeCells = (s: any) => dynamicTypes.map(t => `<td style="text-align:center;">${money(feeAmount(s, t))}</td>`).join('')
+
+  const segmentRows = segments.map((s: any, i: number) => {
+    const feeSum = normalizeFeeList(s).reduce((a: number, f: any) => a + f.amount, 0)
     return `
   <tr>
     <td class="label" style="background:#fff;text-align:center;">${i + 1}</td>
@@ -1162,8 +1259,8 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td style="text-align:center;">${money(s.allowanceAmount)}</td>
     <td style="text-align:center;">${money(s.lodgingAmount)}</td>
     <td style="text-align:center;">${money(s.localTransportAmount)}</td>
-    <td style="text-align:center;">${otherLabel ? `${escapeHtmlText(otherLabel)}<br/>` : ''}${money(s.otherAmount)}</td>
-    <td style="text-align:center;">${money((Number(s.transportAmount) || 0) + (Number(s.allowanceAmount) || 0) + (Number(s.lodgingAmount) || 0) + (Number(s.localTransportAmount) || 0) + (Number(s.otherAmount) || 0))}</td>
+    ${hasNewStructure ? dynamicFeeCells(s) : legacyFeeCells(s)}
+    <td style="text-align:center;">${money((Number(s.transportAmount) || 0) + (Number(s.allowanceAmount) || 0) + (Number(s.lodgingAmount) || 0) + (Number(s.localTransportAmount) || 0) + feeSum)}</td>
   </tr>`
   }).join('')
 
@@ -1182,7 +1279,9 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td style="text-align:center;">${money(allowanceTotal)}</td>
     <td style="text-align:center;">${money(lodgingTotal)}</td>
     <td style="text-align:center;">${money(localTotal)}</td>
-    <td style="text-align:center;">${money(otherTotal)}</td>
+    ${hasNewStructure ? dynamicTypes.map(t => `<td style="text-align:center;">${money(feeTotal(t))}</td>`).join('') : `<td style="text-align:center;">${money(oilTotal)}</td>
+    <td style="text-align:center;">${money(parkingTotal)}</td>
+    <td style="text-align:center;">${money(miscTotal)}</td>`}
     <td style="text-align:center;">${money(amount)}</td>
   </tr>`
 
@@ -1231,6 +1330,44 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     return result
   }
 
+  // 动态列宽与附单据统计行：新单按用户所选费用类型生成，旧单保持原 21 列
+  const colgroupHtml = hasNewStructure
+    ? `<colgroup>
+    <col style="width:4%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%">
+    <col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:4%">
+    <col style="width:5%"><col style="width:5%"><col style="width:4%"><col style="width:5%"><col style="width:5%">
+    <col style="width:3%"><col style="width:3%">
+    ${dynamicTypes.map(() => `<col style="width:${(9 / Math.max(dynCount, 1)).toFixed(2)}%">`).join('')}
+    <col style="width:5%">
+  </colgroup>`
+    : `<colgroup>
+    <col style="width:4%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%">
+    <col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:4%">
+    <col style="width:5%"><col style="width:5%"><col style="width:4%"><col style="width:5%"><col style="width:5%">
+    <col style="width:3%"><col style="width:3%"><col style="width:3%"><col style="width:3%"><col style="width:3%">
+    <col style="width:5%">
+  </colgroup>`
+
+  const attRowHtml = hasNewStructure
+    ? `<tr>
+    <td colspan="10" class="label" style="background:#fafafa;">附单据张数合计（对应上方的项目）</td>
+    <td colspan="2" style="text-align:center;">${countCategory('交通') || '　'}</td>
+    <td colspan="3" style="text-align:center;">　</td>
+    <td style="text-align:center;">${countCategory('住宿费用') || '　'}</td>
+    <td style="text-align:center;">${countCategory('市内交通') || '　'}</td>
+    ${dynamicTypes.map(t => `<td style="text-align:center;">${countCategory(t) || '　'}</td>`).join('')}
+    <td style="text-align:center;">${attachmentCategories.length || '　'}</td>
+  </tr>`
+    : `<tr>
+    <td colspan="5" class="label" style="background:#fafafa;">附单据张数合计（对应上方的项目）</td>
+    <td colspan="4">　</td>
+    <td colspan="2" class="label" style="background:#fafafa;">城际交通</td>
+    <td colspan="3">　</td>
+    <td class="label" style="background:#fafafa;">其他</td>
+    <td>　</td><td>　</td><td>　</td><td>　</td><td>　</td>
+    <td>　</td>
+  </tr>`
+
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -1255,22 +1392,17 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
 <body>
 <div class="form-wrap">
 <table>
-  <colgroup>
-    <col style="width:4%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%">
-    <col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:6%"><col style="width:4%">
-    <col style="width:5%"><col style="width:5%"><col style="width:4%"><col style="width:5%"><col style="width:5%">
-    <col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%">
-  </colgroup>
-  <tr><td colspan="19" class="title-cell">${title}</td></tr>
+  ${colgroupHtml}
+  <tr><td colspan="${totalCols}" class="title-cell">${title}</td></tr>
   <tr>
     <td class="label" colspan="2">报销日期</td>
     <td colspan="3">${reimburseDate || '　年　月　日'}</td>
     <td colspan="2" class="label">编　号</td>
-    <td colspan="12">#${row.id || ''}</td>
+    <td colspan="${totalCols - 7}">#${row.id || ''}</td>
   </tr>
   <tr>
     <td class="label" colspan="2">部　门</td>
-    <td colspan="17">${department || ''}</td>
+    <td colspan="${totalCols - 2}">${department || ''}</td>
   </tr>
   <tr>
     <td class="label" colspan="2">出差人</td>
@@ -1278,50 +1410,38 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td class="label" colspan="2">出差事由</td>
     <td colspan="6" class="reason-cell">${reason || ''}</td>
     <td class="label" colspan="2">项目名称</td>
-    <td colspan="4">${d.projectName || '　'}</td>
+    <td colspan="${totalCols - 15}">${d.projectName || '　'}</td>
   </tr>
   ${segHeader}
   ${segmentRows}
   ${segTotalRow}
-  <tr style="font-weight:bold;">
-    <td colspan="19" style="text-align:center;color:#c00;font-size:15px;">合计金额 ¥ ${money(amount)}</td>
-  </tr>
   <tr>
     <td colspan="2" rowspan="2" class="label" style="background:#fafafa;">报销<br>总额</td>
-    <td colspan="6" rowspan="2" style="text-align:center;border-right:1px solid #000;">
+    <td colspan="${totalCols - 6}" rowspan="2" style="text-align:center;border-right:1px solid #000;">
       <div style="font-weight:bold;font-size:14px;">（大写） ${numberToCN(String(amount))}</div>
       <div style="font-weight:bold;font-size:14px;margin-top:6px;">¥ ${money(amount)}</div>
     </td>
-    <td colspan="5" class="label" style="background:#fafafa;">预借金额</td>
-    <td colspan="6" style="text-align:right;font-weight:bold;font-size:14px;">¥ ${money(preBorrowedAmount)}</td>
+    <td colspan="2" class="label" style="background:#fafafa;">预借金额</td>
+    <td colspan="2" style="text-align:right;font-weight:bold;font-size:13px;">¥ ${money(preBorrowedAmount)}</td>
   </tr>
   <tr>
-    <td colspan="5" class="label" style="background:#fafafa;">退／补金额</td>
-    <td colspan="6" style="text-align:right;font-weight:bold;font-size:14px;">${moneySigned(refundAmount)}</td>
+    <td colspan="2" class="label" style="background:#fafafa;">退／补金额</td>
+    <td colspan="2" style="text-align:right;font-weight:bold;font-size:13px;">${moneySigned(refundAmount)}</td>
   </tr>
-  <tr>
-    <td colspan="3" class="label" style="background:#fafafa;">附单据张数合计</td>
-    <td colspan="2">　</td>
-    <td colspan="2" class="label" style="background:#fafafa;">对应上方的项目</td>
-    <td colspan="5">　</td>
-    <td colspan="2" class="label" style="background:#fafafa;">城际交通</td>
-    <td colspan="2">　</td>
-    <td colspan="2" class="label" style="background:#fafafa;">其他</td>
-    <td>　</td>
-  </tr>
+  ${attRowHtml}
   <tr style="height:50px;">
     <td colspan="3" class="label" style="background:#fafafa;">领导批示</td>
-    <td>${fmtApprover(leaderItem)}</td>
+    <td colspan="2">${leaderItem && leaderItem.name ? escapeHtmlText(leaderItem.name) : '　'}</td>
     <td colspan="2" class="label" style="background:#fafafa;">部门主管</td>
-    <td>${fmtApprover(deptItem)}</td>
+    <td>${deptItem && deptItem.name ? escapeHtmlText(deptItem.name) : '　'}</td>
     <td colspan="2" class="label" style="background:#fafafa;">财务主管</td>
-    <td>${fmtApprover(financeItem)}</td>
+    <td>${financeItem && financeItem.name ? escapeHtmlText(financeItem.name) : '　'}</td>
     <td colspan="2" class="label" style="background:#fafafa;">会　计</td>
     <td></td>
     <td class="label" style="background:#fafafa;">出　纳</td>
     <td></td>
     <td colspan="2" class="label" style="background:#fafafa;">领款人</td>
-    <td colspan="2">${row.applicant || '　'}</td>
+    <td colspan="${totalCols - 18}">${row.applicant || '　'}</td>
   </tr>
 </table>
 </div>

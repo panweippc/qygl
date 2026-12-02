@@ -1107,7 +1107,7 @@ export const getHomeApprovalSummary = async (): Promise<ApiResponse<HomeApproval
 };
 
 // 附件上传（OA申请附件）
-export const uploadAttachmentFiles = async (files: File[], uploaderId?: number): Promise<{ success: boolean; data: { name: string; url: string; size: number }[]; message?: string }> => {
+export const uploadAttachmentFiles = async (files: File[], uploaderId?: number, biz?: string): Promise<{ success: boolean; data: { name: string; url: string; size: number }[]; message?: string }> => {
   const formData = new FormData();
   files.forEach(f => formData.append('file', f));
   // OA 业务附件（报销/请假/招待/出差/协同等）统一标记，避免被资料中心的分类权限拦截
@@ -1116,7 +1116,9 @@ export const uploadAttachmentFiles = async (files: File[], uploaderId?: number):
     formData.append('uploaderId', String(uploaderId));
   }
   try {
-    const response = await api.post('/upload', formData, {
+    // biz 决定 uploads 下的业务分类目录（reimbursement/leave/...），后端落盘时读取
+    const url = biz ? `/upload?biz=${encodeURIComponent(biz)}` : '/upload';
+    const response = await api.post(url, formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     });
     return response.data;

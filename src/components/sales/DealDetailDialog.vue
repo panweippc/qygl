@@ -88,7 +88,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="项目描述">
-          <el-input v-model="convertForm.description" type="textarea" :rows="3" />
+          <DescriptionEditDialog v-model="convertForm.description" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -103,6 +103,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesFetchJSON } from './salesApi'
+import DescriptionEditDialog from '../DescriptionEditDialog.vue'
 
 const KINDS = [
   {

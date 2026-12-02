@@ -139,16 +139,48 @@ const MAGIC_CHECK = (buf, ext) => {
   }
 };
 
+const UPLOAD_ROOT = path.join(__dirname, '../../uploads');
+// 业务目录白名单：前端通过 URL 查询参数 biz 指定。multer 的 destination/filename 回调
+// 执行时 req.body 尚未解析，但 req.query 已就绪，故用查询参数分目录，无需两段式落盘。
+// 未指定 biz 时落根目录，兼容历史调用方与静态服务中的老文件。
+const BIZ_DIRS = {
+  reimbursement: 'applications/reimbursement',
+  leave: 'applications/leave',
+  entertainment: 'applications/entertainment',
+  'business-trip': 'applications/business-trip',
+  project: 'applications/project',
+  resource: 'resources',
+  announcement: 'announcements',
+  'monthly-report': 'monthly-reports',
+  avatar: 'avatars',
+  temp: 'temp'
+};
+// 相对 uploads 根目录的安全存储键（用于 URL 与下载端点）
+const storageKeyOf = (file) => path.relative(UPLOAD_ROOT, file.path).replace(/\\/g, '/');
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, path.join(__dirname, '../../uploads'));
+    try {
+      const sub = BIZ_DIRS[String(req.query?.biz || '')] || '';
+      const d = new Date();
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const dir = sub ? path.join(UPLOAD_ROOT, sub, ym) : UPLOAD_ROOT;
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    } catch (e) {
+      cb(null, UPLOAD_ROOT);
+    }
   },
   filename: (req, file, cb) => {
-    // 文件名：随机 UUID（不保留用户原始文件名，防路径穿越/覆盖）
+    // 文件名：随机 UUID + 上传人，目录里可直接看出归属；不保留原始文件名，防路径穿越/覆盖
     const name = file.originalname || '';
     const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
     const safeExt = ALLOWED_EXTS.has(ext) ? ext : '';
-    cb(null, crypto.randomBytes(16).toString('hex') + (safeExt ? '.' + safeExt : ''));
+    let by = '';
+    try {
+      by = String(getOperator(req) || '').trim().replace(/[\\/:*?"<>|\s]/g, '_').slice(0, 20);
+    } catch {}
+    cb(null, crypto.randomBytes(16).toString('hex') + (by ? '__' + by : '') + (safeExt ? '.' + safeExt : ''));
   }
 });
 
@@ -206,9 +238,15 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
     // 资料中心上传不带该标志，继续走 canManageCategoryContent 原权限校验（含共享分类短路）。
     // 注意：本路由在全局 requireAuth 之后，匿名请求不会进入这里。
     const categoryId = req.body.categoryId || null;
-    const isOaAttachment = String(req.body.attachment || '') === '1';
-    if (!isOaAttachment && !(await canManageCategoryContent(pool, req, categoryId))) {
-      files.forEach(f => { try { fs.unlinkSync(path.join(__dirname, '../../uploads', f.filename)); } catch (e) {} });
+    const biz = String(req.query?.biz || '');
+    // ===== 严格杜绝跨模块附件串库（files 表是资料中心唯一数据源）=====
+    // 白名单机制：默认一律不写 files 表，只有显式 biz=resource 的资料中心上传才写。
+    // 任何模块（含未来新增）漏传 biz、传错 biz、或忘记带 attachment 标记，都不会串进资料中心。
+    // 历史无 biz 的老调用方如需入库，必须显式使用 ?biz=resource（前端 11 处已全部接入）。
+    const isResourceUpload = biz === 'resource' && String(req.body.attachment || '') !== '1';
+    const isOaAttachment = !isResourceUpload;
+    if (isResourceUpload && !(await canManageCategoryContent(pool, req, categoryId))) {
+      files.forEach(f => { try { fs.unlinkSync(f.path); } catch (e) {} });
       return res.status(403).json({ success: false, message: !categoryId ? '仅分类创建人或管理员可上传文件（请先选择可编辑的资料分类）' : '仅分类创建人、共享分类成员或管理员可向该分类上传文件' });
     }
 
@@ -220,11 +258,13 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
 
     const fileList = [];
     for (const f of files) {
-      const url = '/uploads/' + f.filename;
+      // url 用相对 uploads 的存储键生成（含业务分类/年月子目录），逐段编码兼容中文上传人
+      const storageKey = storageKeyOf(f);
+      const url = '/uploads/' + storageKey.split('/').map(encodeURIComponent).join('/');
       const ext = f.originalname?.includes('.') ? f.originalname.split('.').pop().toLowerCase() : '';
       const meta = EXT_INDEX.get(ext);
-      if (!meta) continue;
-      const filePath = path.join(__dirname, '../../uploads', f.filename);
+      if (!meta) { try { fs.unlinkSync(f.path); } catch (e) {} continue; }
+      const filePath = f.path;
       const removeFile = () => { try { fs.unlinkSync(filePath); } catch (e) {} };
 
       // 分组大小二次校验（multer 只有全局上限，分组上限在此拦截）
@@ -263,10 +303,15 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
         originalName = Buffer.from(rawName, 'latin1').toString('utf8');
       }
       const mime = getMime(ext);
-      await pool.execute(
-        'INSERT INTO files (name, size, type, url, uploaderId, categoryId, createdAt, mime_type, ext, uploaderName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [originalName, f.size, ext, url, uploaderId, categoryId, now, mime, ext, uploaderName]
-      );
+      // OA 业务附件（报销/请假/招待/出差/协同等）只落物理文件，不写 files 表：
+      // files 表是资料中心的数据源，业务附件写入后会以「未分类」串进资料中心全部视图。
+      // 附件的 url 由业务申请自己的 attachments JSON 保存，下载走 /uploads 静态服务，不依赖 files 表。
+      if (!isOaAttachment) {
+        await pool.execute(
+          'INSERT INTO files (name, size, type, url, uploaderId, categoryId, createdAt, mime_type, ext, uploaderName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [originalName, f.size, ext, url, uploaderId, categoryId, now, mime, ext, uploaderName]
+        );
+      }
       fileList.push({ name: originalName, url, size: f.size, ext, mime, group: meta.group });
     }
     // 审计：文件上传
@@ -277,7 +322,7 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
           action: 'upload',
           module: 'file',
           targetName: fileList[0].name + (fileList.length > 1 ? ` 等${fileList.length}个文件` : ''),
-          detail: `上传文件${fileList.length}个`
+          detail: `${isOaAttachment ? '上传OA业务附件' : '上传资料中心文件'}${fileList.length}个`
         });
       } catch (e) { /* 日志失败不影响上传 */ }
     }
@@ -293,12 +338,17 @@ router.get('/attachments/download', (req, res) => {
   try {
     const file = decodeURIComponent(req.query.file || '');
     const rawName = decodeURIComponent(req.query.name || '');
-    const fileName = file.replace(/^\/uploads\//, '');
-    if (!fileName || fileName.includes('..') || fileName.includes('/') || fileName.includes('\\')) {
+    const fileName = file.replace(/^\/uploads\//, '').replace(/^\/+/, '');
+    // 支持业务分类/年月子目录，但逐段拒绝空段与相对路径，最后再校验解析结果仍在 uploads 内
+    const parts = fileName.split(/[\\/]/);
+    if (!fileName || parts.some(p => !p || p === '.' || p === '..')) {
       return res.status(400).json({ success: false, message: '非法文件路径' });
     }
-    const safeName = rawName.replace(/[\\/\r\n"]/g, '_') || fileName;
-    const filePath = path.join(__dirname, '../../uploads', fileName);
+    const safeName = rawName.replace(/[\\/\r\n"]/g, '_') || parts[parts.length - 1];
+    const filePath = path.resolve(UPLOAD_ROOT, ...parts);
+    if (!filePath.startsWith(UPLOAD_ROOT + path.sep)) {
+      return res.status(400).json({ success: false, message: '非法文件路径' });
+    }
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, message: '文件不存在' });
     }

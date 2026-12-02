@@ -45,7 +45,7 @@
       <div class="upload-area">
         <el-upload
           class="upload-demo"
-          :action="'/api/upload'"
+          :action="'/api/upload?biz=resource'"
           :auto-upload="true"
           :headers="uploadHeaders"
           :data="{ categoryId: effectiveUploadCategoryId, uploaderId: getUserId(), uploaderName: currentUserName() }"

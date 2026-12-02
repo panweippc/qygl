@@ -82,7 +82,7 @@
           <el-input v-model="addForm.name" placeholder="请输入项目名称" />
         </el-form-item>
         <el-form-item label="项目描述">
-          <el-input v-model="addForm.description" type="textarea" placeholder="请输入项目描述" />
+          <DescriptionEditDialog v-model="addForm.description" />
         </el-form-item>
         <el-form-item label="项目链接">
           <div class="link-list">
@@ -138,7 +138,7 @@
           <el-input v-model="editForm.name" placeholder="请输入项目名称" />
         </el-form-item>
         <el-form-item label="项目描述">
-          <el-input v-model="editForm.description" type="textarea" placeholder="请输入项目描述" />
+          <DescriptionEditDialog v-model="editForm.description" />
         </el-form-item>
         <el-form-item label="项目链接">
           <div class="link-list">
@@ -196,6 +196,7 @@ import { Edit, Delete, Link, FolderOpened } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCategoryProjects, addCategoryProject, updateCategoryProject, deleteCategoryProject, getFileCategories } from '../../services/api'
 import { useRoleGuard } from '@/composables/useRoleGuard'
+import DescriptionEditDialog from '../DescriptionEditDialog.vue'
 
 const props = defineProps<{
   categoryId: number | null

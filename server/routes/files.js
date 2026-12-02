@@ -153,6 +153,7 @@ router.get('/files', async (req, res) => {
       SELECT f.*, fc.name as category 
       FROM files f 
       LEFT JOIN file_categories fc ON f.categoryId = fc.id
+      WHERE (f.url IS NULL OR f.url LIKE '/uploads/resources/%' OR f.url NOT LIKE '/uploads/%/%')
     `);
     res.json({ success: true, data: files });
   } catch (error) {

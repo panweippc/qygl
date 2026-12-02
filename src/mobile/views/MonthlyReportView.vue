@@ -148,7 +148,7 @@ async function uploadFile(file: File): Promise<{ name: string; url: string; type
   const userId = localStorage.getItem('userId')
   if (userId) formData.append('uploaderId', userId)
   try {
-    const res = await api.post('/upload', formData, {
+    const res = await api.post('/upload?biz=monthly-report', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
     if (res.data && res.data.success && res.data.data && res.data.data.length > 0) {

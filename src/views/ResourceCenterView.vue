@@ -60,6 +60,9 @@
               <span class="cat-dot"></span>
               <span class="cat-node-name">{{ cat.name }}</span>
               <el-tag v-if="cat.is_shared === 1" size="small" type="success" effect="plain" class="cat-shared-tag" title="所有登录用户均可编辑该分类下的内容">共享</el-tag>
+            </div>
+            <div v-if="cat.description" class="cat-node-desc">描述：{{ cat.description }}</div>
+            <div class="cat-node-meta">
               <span v-if="cat.owner" class="cat-node-owner">负责人：{{ cat.owner }}</span>
               <el-button v-if="canManageCategory(cat)" text size="small" class="cat-edit-btn" title="编辑分类" @click.stop="editCategory(cat)">
                 <el-icon><Edit /></el-icon>
@@ -469,18 +472,20 @@ watch(
 .cat-node.active { background: rgba(30, 90, 168,0.16); border-color: rgba(30, 90, 168,0.4); }
 .cat-node.dim { opacity: 0.55; }
 .cat-node.dim:hover { opacity: 1; }
-.cat-node-main { display: flex; align-items: center; gap: 0.5rem; }
-.cat-dot { width: 8px; height: 8px; border-radius: 50%; background: #1E5AA8; flex-shrink: 0; }
+.cat-node-main { display: flex; align-items: flex-start; gap: 0.5rem; }
+.cat-dot { width: 8px; height: 8px; border-radius: 50%; background: #1E5AA8; flex-shrink: 0; margin-top: 0.45rem; }
 .cat-node.all-node { background: rgba(30, 90, 168,0.06); }
 .cat-node.all-node .all-dot { background: linear-gradient(45deg,#1E5AA8,#87CEEB); }
 .cat-node.uncat .uncat-dot { background: #faad14; }
-.cat-node-name { font-weight: 500; color: #333; font-size: 0.95rem; flex: 1; }
-.cat-del-btn { margin-left: auto; color: #d32f2f !important; opacity: 0.35; transition: opacity 0.2s; padding: 0 !important; height: auto !important; }
+.cat-node-name { font-weight: 500; color: #333; font-size: 0.95rem; flex: 1; min-width: 0; white-space: normal; word-break: break-word; line-height: 1.45; }
+.cat-node-desc { margin-top: 0.3rem; padding-left: 1.1rem; font-size: 0.76rem; line-height: 1.5; color: #8a94a6; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cat-node-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; padding-left: 1.1rem; }
+.cat-del-btn { color: #d32f2f !important; opacity: 0.35; transition: opacity 0.2s; padding: 0 !important; height: auto !important; }
 .cat-node:hover .cat-del-btn { opacity: 1; }
 .cat-node-counts { display: flex; gap: 0.7rem; margin-top: 0.35rem; padding-left: 1.1rem; font-size: 0.73rem; color: #888; flex-wrap: wrap; }
 .cat-node-counts .cnt-item { color: #6b7280; }
 .cat-node-counts .cnt-item.zero { color: #c8ccd4; }
-.cat-node-owner { font-size: 0.72rem; color: #1E5AA8; flex-shrink: 0; white-space: nowrap; margin-left: 0.35rem; }
+.cat-node-owner { font-size: 0.72rem; color: #1E5AA8; white-space: nowrap; }
 .cat-empty { padding: 1.5rem 0.5rem; color: #999; font-size: 0.85rem; text-align: center; }
 
 .rc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

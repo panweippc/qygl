@@ -91,7 +91,7 @@
           <el-input v-model="editForm.name" placeholder="请输入项目名称" />
         </el-form-item>
         <el-form-item label="项目描述">
-          <el-input v-model="editForm.description" type="textarea" placeholder="请输入项目描述" />
+          <DescriptionEditDialog v-model="editForm.description" />
         </el-form-item>
         <el-form-item label="项目状态">
           <el-select v-model="editForm.status" placeholder="请选择项目状态">
@@ -155,6 +155,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElDialog, ElForm, ElFormItem, ElInput, ElSelect, ElOption, ElDatePicker, ElMessageBox } from 'element-plus'
 import { Edit, Delete, User } from '@element-plus/icons-vue'
 import { useButtonPermission } from '@/composables/usePermission'
+import DescriptionEditDialog from '@/components/DescriptionEditDialog.vue'
 
 const router = useRouter()
 const route = useRoute()

@@ -438,24 +438,24 @@
                 </el-col>
               </el-row>
               <el-row :gutter="24">
-                <el-col :span="8">
-                  <el-form-item label="其他费用类型">
-                    <el-select v-model="segment.otherFeeType" filterable clearable placeholder="请选择或搜索费用类型" style="width:100%">
-                      <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
-                        <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
-                      </el-option-group>
-                    </el-select>
-                  </el-form-item>
-                </el-col>
-                <el-col :span="8">
-                  <el-form-item label="其他费用金额">
-                    <el-input v-model.number="segment.otherAmount" type="number" placeholder="金额"><template #prefix>¥</template></el-input>
-                  </el-form-item>
-                </el-col>
-                <el-col v-if="segment.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE" :span="8">
-                  <el-form-item label="费用说明">
-                    <el-input v-model="segment.otherFeeNote" placeholder="请写明具体费用内容，便于财务审核" />
-                  </el-form-item>
+                <el-col :span="24">
+                  <div class="other-fees-block">
+                    <div class="other-fees-title">
+                      <span>其他费用（一段行程可填写多项）</span>
+                      <el-button type="primary" link size="small" @click="addPanelOtherFee(segment)">＋ 添加一项费用</el-button>
+                    </div>
+                    <div v-for="(fee, feeIdx) in segment.otherFees" :key="feeIdx" class="other-fee-row">
+                      <el-select v-model="fee.type" filterable clearable placeholder="请选择或搜索费用类型" style="width:220px">
+                        <el-option-group v-for="group in REIMBURSEMENT_FEE_TYPE_GROUPS" :key="group.label" :label="group.label">
+                          <el-option v-for="type in group.options" :key="type" :label="type" :value="type" />
+                        </el-option-group>
+                      </el-select>
+                      <el-input v-model.number="fee.amount" type="number" placeholder="金额" style="width:130px"><template #prefix>¥</template></el-input>
+                      <el-input v-if="fee.type === REIMBURSEMENT_OTHER_FEE_TYPE" v-model="fee.note" placeholder="请写明具体费用内容，便于财务审核" style="flex:1" />
+                      <el-button type="danger" text size="small" @click="removePanelOtherFee(segment, feeIdx)">删除</el-button>
+                    </div>
+                    <div v-if="segment.otherFees.length === 0" class="other-fees-empty">暂无其他费用，点击右上角添加</div>
+                  </div>
                 </el-col>
               </el-row>
             </div>
@@ -566,10 +566,11 @@ const createReimbursementSegment = () => ({
   allowanceAmount: 0,
   lodgingAmount: 0,
   localTransportAmount: 0,
-  otherAmount: 0,
-  otherFeeType: '',
-  otherFeeNote: ''
+  otherFees: [] as { type: string; amount: number; note: string }[]
 })
+
+const addPanelOtherFee = (seg: any) => { seg.otherFees.push({ type: '', amount: 0, note: '' }) }
+const removePanelOtherFee = (seg: any, idx: number) => { seg.otherFees.splice(idx, 1) }
 
 const reimbursementForm = ref({
   reimburseType: '',
@@ -619,7 +620,7 @@ const reimbursementTotalAmount = computed(() => {
       + (Number(seg.allowanceAmount) || 0)
       + (Number(seg.lodgingAmount) || 0)
       + (Number(seg.localTransportAmount) || 0)
-      + (Number(seg.otherAmount) || 0)
+      + (seg.otherFees || []).reduce((s: number, f: any) => s + (Number(f.amount) || 0), 0)
   }, 0)
   return Math.round(sum * 100) / 100
 })
@@ -879,11 +880,11 @@ const submitReimbursementApplication = async () => {
         ElMessage.warning('合计金额必须大于0')
         return
       }
-      const missingNoteIndex = reimbursementForm.value.detail.segments.findIndex(
-        (seg: any) => seg.otherFeeType === REIMBURSEMENT_OTHER_FEE_TYPE && !(seg.otherFeeNote || '').trim()
+      const missingNote = reimbursementForm.value.detail.segments.some((seg: any) =>
+        (seg.otherFees || []).some((f: any) => f.type === REIMBURSEMENT_OTHER_FEE_TYPE && !(f.note || '').trim())
       )
-      if (missingNoteIndex >= 0) {
-        ElMessage.warning(`第${missingNoteIndex + 1}段选择了「其他」，请填写费用说明`)
+      if (missingNote) {
+        ElMessage.warning('选择了「其他（请注明）」的费用项必须填写费用说明')
         return
       }
       try {
@@ -1326,6 +1327,10 @@ defineExpose({ fetchData })
   font-weight: 600;
   color: #1E5AA8;
 }
+.other-fees-block { border: 1px dashed #d0d7e5; border-radius: 6px; padding: 10px 12px; background: #fff; }
+.other-fees-title { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #606266; font-weight: 600; margin-bottom: 6px; }
+.other-fee-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.other-fees-empty { font-size: 12px; color: #b0b6c0; padding: 4px 0; }
 .days-input {
   display: flex;
   align-items: center;

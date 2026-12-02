@@ -95,7 +95,9 @@ router.get('/resource-center/search', async (req, res) => {
   const like = hasKeyword ? `%${keyword}%` : null;
   try {
     // ---- 文件：按文件名模糊匹配；无关键词时返回最近上传 ----
-    const fileWhere = hasKeyword ? 'WHERE f.name LIKE ?' : '';
+    // 白名单：只显示资料中心 resources/ 目录 + 历史根目录文件，任何业务模块子目录一律不显示
+    const resourceOnly = "(f.url IS NULL OR f.url LIKE '/uploads/resources/%' OR f.url NOT LIKE '/uploads/%/%')";
+    const fileWhere = `WHERE ${resourceOnly}${hasKeyword ? ' AND f.name LIKE ?' : ''}`;
     const fileParams = hasKeyword ? [like] : [];
     const [files] = await pool.execute(
       `SELECT f.id, f.name, f.size, f.type, f.url, f.categoryId, f.createdAt, fc.name AS categoryName

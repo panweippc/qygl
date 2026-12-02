@@ -183,7 +183,7 @@ const token = () => localStorage.getItem('token') || ''
 const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` })
 
 // ===== 附件上传（复用项目统一 /api/upload 通道） =====
-const uploadUrl = '/api/upload'
+const uploadUrl = '/api/upload?biz=announcement'
 // el-upload 的 headers 期望对象而非函数：函数会被忽略导致请求不带 Authorization 而 401，故用计算属性
 const uploadHeaders = computed(() => ({ Authorization: `Bearer ${token()}` }))
 // el-upload 的 file-list 仅需 name/url；存储结构用 form.attachments（{name,url,size,ext,mime,group}）
