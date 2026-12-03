@@ -1164,7 +1164,6 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
   } catch {}
   const countCategory = (cat: string) => attachmentCategories.filter(c => c === cat).length
 
-  const totalDays = segments.reduce((sum: number, s: any) => sum + (Number(s.days) || 0), 0)
   const transportTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.transportAmount) || 0), 0)
   const allowanceTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.allowanceAmount) || 0), 0)
   const lodgingTotal = segments.reduce((sum: number, s: any) => sum + (Number(s.lodgingAmount) || 0), 0)
@@ -1279,7 +1278,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td colspan="2">${s.departureLocation || '　'}</td>
     <td colspan="2" style="text-align:center;">${formatDateTimeCN(s.arrivalDate)}</td>
     <td colspan="2">${s.arrivalLocation || '　'}</td>
-    <td style="text-align:center;">${d.peopleCount || '　'}</td>
+    <td style="text-align:center;">${i === 0 ? (d.peopleCount || '　') : '　'}</td>
     <td style="text-align:center;">${s.transport || '　'}</td>
     <td style="text-align:center;">${money(s.transportAmount)}</td>
     <td style="text-align:center;">${s.days || '　'}</td>
@@ -1302,7 +1301,7 @@ export const exportReimbursementFormHTML = (row: any, department?: string, emplo
     <td></td>
     <td></td>
     <td style="text-align:center;">${money(transportTotal)}</td>
-    <td style="text-align:center;">${totalDays || '　'}</td>
+    <td></td>
     <td></td>
     <td style="text-align:center;">${money(allowanceTotal)}</td>
     <td style="text-align:center;">${money(lodgingTotal)}</td>
