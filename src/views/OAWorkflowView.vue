@@ -246,7 +246,7 @@
                   >
                     <el-table-column prop="id" label="下发编号" width="100">
                       <template #default="{ row }">
-                        <span class="id-badge">#{{ row.id }}</span>
+                        <span class="id-badge">{{ formatDistributeCode(row.id) }}</span>
                       </template>
                     </el-table-column>
                     <el-table-column prop="applicationType" label="申请类型" width="120">
@@ -303,7 +303,7 @@
                             详情
                           </el-button>
                           <el-button
-                            v-if="!(isCurrentUserZhang && (row.applicationType === 'meeting' || row.applicationType === 'project'))"
+                            v-if="row.applicationType !== 'reimbursement' && !(isCurrentUserZhang && (row.applicationType === 'meeting' || row.applicationType === 'project'))"
                             size="small"
                             @click="printRow(row)"
                             class="print-row-btn"
@@ -352,7 +352,7 @@
                           >
                             <el-table-column label="下发编号" width="110">
                               <template #default="{ row: sub }">
-                                <span class="id-badge">#{{ sub.id }}</span>
+                                <span class="id-badge">{{ formatDistributeCode(sub.id) }}</span>
                               </template>
                             </el-table-column>
                             <el-table-column prop="targetUser" label="接收人" width="140"></el-table-column>
@@ -1036,6 +1036,9 @@ const totalProjectCount = computed(() => (isAdminComputed.value ? allProjectReco
 
 const distributedActiveSubTab = ref('all')
 
+// 下发编号：前端按自增 id 派生 XF + 4 位补零（如 XF0008），与请假 Q0001 视觉统一，不改数据库
+const formatDistributeCode = (id: any) => `XF${String(id ?? '').padStart(4, '0')}`
+
 // 下发管理是张海琼独有的入口：展示「她收到的」所有下发，按申请类型分子页签（打印/导出/标已读均在此）
 const distributedManageRecords = computed(() => distributedRecords.value)
 
@@ -1163,11 +1166,12 @@ const groupReadInfo = (g: MyDistributedGroup) => {
 
 const exportDistributedData = () => {
   const headers = ['下发编号', '申请类型', '原申请编号', '原申请人', '下发人', '下发时间', '已读状态', '申请详情', '处理说明']
-  const fields = ['id', 'applicationType', 'applicationId', 'applicant', 'distributedBy', 'distributeDate', 'readText', 'detailText', 'processComment']
+  const fields = ['distributeCode', 'applicationType', 'applicationId', 'applicant', 'distributedBy', 'distributeDate', 'readText', 'detailText', 'processComment']
   const filename = '下发管理'
   const data = (filteredDistributedRecords.value.length > 0 ? filteredDistributedRecords.value : distributedRecords.value)
     .map((r: any) => ({
       ...r,
+      distributeCode: formatDistributeCode(r.id),
       detailText: getDistributedDetail(r),
       readText: r.read === 1 ? '已读' : '未读',
       // 导出时把英文类型转换为中文标签，与表格保持一致
@@ -1242,7 +1246,7 @@ const printRow = async (row: any) => {
     action(appRecord, dept)
   } else {
     // 通用打印
-    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>下发记录</title><style>@page{size:A4 portrait;margin:10mm}body{font-family:"SimSun","宋体",serif;margin:0;padding:0;color:#000;font-size:14px;overflow-wrap:anywhere;line-height:1.6}</style></head><body><h2 style="text-align:center">下发记录 #${row.id}</h2><p>类型：${row.applicationType}</p><p>申请人：${row.applicant}</p><p>下发人：${row.distributedBy}</p><p>下发时间：${row.distributeDate}</p><p>处理状态：${row.status}</p></body></html>`
+    const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>下发记录</title><style>@page{size:A4 portrait;margin:10mm}body{font-family:"SimSun","宋体",serif;margin:0;padding:0;color:#000;font-size:14px;overflow-wrap:anywhere;line-height:1.6}</style></head><body><h2 style="text-align:center">下发记录 ${formatDistributeCode(row.id)}</h2><p>类型：${row.applicationType}</p><p>申请人：${row.applicant}</p><p>下发人：${row.distributedBy}</p><p>下发时间：${row.distributeDate}</p><p>处理状态：${row.status}</p></body></html>`
     const win = window.open('', '_blank'); if (win) { win.document.open(); win.document.write(html); win.document.close(); win.onload = () => win.print(); }
   }
 }
@@ -1899,7 +1903,7 @@ const viewDistributedDetail = async (row: any, extraRows: { label: string; value
     if (value === undefined || value === null || value === '') return
     rows.push({ label, value: String(value) })
   }
-  push('下发编号', '#' + row.id)
+  push('下发编号', String(row.id).startsWith('XF') ? row.id : formatDistributeCode(row.id))
   push('申请类型', getApplicationTypeLabel(row.applicationType))
   push('原申请编号', '#' + row.applicationId)
   push('原申请人', row.applicant)
@@ -1927,7 +1931,7 @@ const viewGroupDistributedDetail = (g: MyDistributedGroup) => {
   const maxId = ids.length ? Math.max(...ids) : ''
   const receivers = groupReceivers(g)
   const readInfo = groupReadInfo(g)
-  const perLine = g.records.map((r: any) => `${r.id} ${r.targetUser} ${r.read === 1 ? '已读' : '未读'}`).join('；')
+  const perLine = g.records.map((r: any) => `${formatDistributeCode(r.id)} ${r.targetUser} ${r.read === 1 ? '已读' : '未读'}`).join('；')
   const extraRows = [
     { label: '接收人', value: `${receivers.join('、')}（共 ${receivers.length} 人）` },
     { label: '已读进度', value: readInfo.text },
@@ -1935,7 +1939,7 @@ const viewGroupDistributedDetail = (g: MyDistributedGroup) => {
   ]
   viewDistributedDetail({
     ...(g.records[0] || {}),
-    id: ids.length > 1 ? `${minId}~${maxId}` : (g.records[0]?.id ?? ''),
+    id: ids.length > 1 ? `${formatDistributeCode(minId)}~${formatDistributeCode(maxId)}` : formatDistributeCode(g.records[0]?.id ?? ''),
     distributeDate: g.sameTime ? g.distributeDate : `${g.distributeDate} 起`
   }, extraRows)
 }
