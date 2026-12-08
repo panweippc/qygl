@@ -160,6 +160,11 @@
           <div class="logo-pulse"></div>
         </div>
         <p class="login-subtitle">科技赋能未来</p>
+        <!-- 真实健康状态（取 /api/health，含版本号）：小徽章，置于系统名下方 -->
+        <div class="sys-status" :class="appStatus.cls">
+          <span class="status-dot"></span>
+          <span class="status-text">{{ appStatus.text }}<template v-if="appStatus.version"> · {{ appStatus.version }}</template></span>
+        </div>
       </div>
 
       <el-form :model="loginForm" :rules="loginRules" ref="loginFormRef" class="login-form">
@@ -237,11 +242,6 @@
         </el-form-item>
       </el-form>
 
-      <!-- 真实健康状态（取 /api/health，含版本号） -->
-      <div class="sys-status" :class="appStatus.cls">
-        <span class="status-dot"></span>
-        <span class="status-text">{{ appStatus.text }}<template v-if="appStatus.version"> · {{ appStatus.version }}</template></span>
-      </div>
     </div>
 
     <!-- 背景装饰 -->

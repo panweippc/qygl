@@ -1752,3 +1752,36 @@
   .login-info-panel { padding: 1.75rem 1.5rem; }
   .sys-status { padding: 0.75rem 1.75rem; }
 }
+
+/* ============ 登录卡取消滚动条 + 状态提示改为系统名下方徽章 ============ */
+/* 滚动仍可触发（矮屏不裁内容），但滚动条彻底隐藏 */
+.login-form-wrapper {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.login-form-wrapper::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* 副标题与状态徽章间距收紧，徽章居中置于系统名下方 */
+.login-header .login-subtitle { margin-bottom: 0.6rem; }
+.sys-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto 1.15rem;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid #CFE0F2;
+  border-radius: 999px;
+  background: #EAF3FB;
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+.sys-status::before { display: none; }
+.status-dot { width: 7px; height: 7px; }
