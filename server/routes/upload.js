@@ -32,12 +32,12 @@ const FILE_GROUPS = {
       'html', 'htm', 'css', 'scss', 'less', 'ini', 'properties', 'gradle', 'conf', 'log', 'dockerfile', 'gitignore']
   },
   archive: {
-    label: '压缩包/安装包', max: 2 * 1024 * 1024 * 1024, preview: 'none',
+    label: '压缩包/安装包', max: 5 * 1024 * 1024 * 1024, preview: 'none',
     exts: ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'exe', 'msi', 'dmg', 'pkg',
       'apk', 'ipa', 'deb', 'rpm', 'iso', 'jar', 'war']
   },
   media: {
-    label: '音视频', max: 2 * 1024 * 1024 * 1024, preview: 'media',
+    label: '音视频', max: 5 * 1024 * 1024 * 1024, preview: 'media',
     exts: ['mp4', 'avi', 'mov', 'mkv', 'webm', 'flv', 'mp3', 'wav', 'flac', 'm4a', 'ogg']
   }
 };
@@ -186,7 +186,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  // 全局上限取各分组最大值（2G，安装包/音视频）；各分组自身上限在落盘后二次校验
+  // 全局上限取各分组最大值（5G，安装包/音视频）；各分组自身上限在落盘后二次校验
   limits: { fileSize: MAX_UPLOAD_SIZE },
   fileFilter: (req, file, cb) => {
     const name = file.originalname || '';
@@ -257,40 +257,10 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
     const now = new Date().toISOString().replace('T', ' ').replace('Z', '');
 
     const fileList = [];
+    // 逐条记录被拒原因：此前静默 continue，前端只看到「上传文件失败」却不知道哪个文件、为什么
+    const rejected = [];
     for (const f of files) {
-      // url 用相对 uploads 的存储键生成（含业务分类/年月子目录），逐段编码兼容中文上传人
-      const storageKey = storageKeyOf(f);
-      const url = '/uploads/' + storageKey.split('/').map(encodeURIComponent).join('/');
-      const ext = f.originalname?.includes('.') ? f.originalname.split('.').pop().toLowerCase() : '';
-      const meta = EXT_INDEX.get(ext);
-      if (!meta) { try { fs.unlinkSync(f.path); } catch (e) {} continue; }
-      const filePath = f.path;
-      const removeFile = () => { try { fs.unlinkSync(filePath); } catch (e) {} };
-
-      // 分组大小二次校验（multer 只有全局上限，分组上限在此拦截）
-      if (f.size > FILE_GROUPS[meta.group].max) {
-        removeFile();
-        console.error('拒绝上传：超出分组大小上限', f.filename, meta.group, f.size);
-        continue;
-      }
-
-      // 魔数校验：读取文件头，确认真实文件类型与扩展名匹配，防止伪装文件（如 .png 的脚本）
-      try {
-        const fd = fs.openSync(filePath, 'r');
-        const header = Buffer.alloc(12);
-        fs.readSync(fd, header, 0, 12, 0);
-        fs.closeSync(fd);
-        if (!MAGIC_CHECK(header, ext)) {
-          removeFile(); // 删除伪装文件
-          console.error('拒绝上传：文件类型与扩展名不符', f.filename, ext);
-          continue; // 跳过该文件
-        }
-      } catch (e) {
-        // 读文件头失败则删除该文件，防止异常文件
-        removeFile();
-        continue;
-      }
-
+      // 文件名先解码，拒绝原因里也要给出可读文件名
       const rawName = f.originalname || '';
       let originalName;
       if (rawName.includes('%')) {
@@ -302,6 +272,46 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
       } else {
         originalName = Buffer.from(rawName, 'latin1').toString('utf8');
       }
+      // url 用相对 uploads 的存储键生成（含业务分类/年月子目录），逐段编码兼容中文上传人
+      const storageKey = storageKeyOf(f);
+      const url = '/uploads/' + storageKey.split('/').map(encodeURIComponent).join('/');
+      const ext = f.originalname?.includes('.') ? f.originalname.split('.').pop().toLowerCase() : '';
+      const meta = EXT_INDEX.get(ext);
+      if (!meta) {
+        try { fs.unlinkSync(f.path); } catch (e) {}
+        rejected.push({ name: originalName, reason: `不支持的文件格式（.${ext || '?'}）` });
+        continue;
+      }
+      const filePath = f.path;
+      const removeFile = () => { try { fs.unlinkSync(filePath); } catch (e) {} };
+
+      // 分组大小二次校验（multer 只有全局上限，分组上限在此拦截）
+      if (f.size > FILE_GROUPS[meta.group].max) {
+        removeFile();
+        const cap = FILE_GROUPS[meta.group].max;
+        const limitText = cap >= 1024 * 1024 * 1024 ? `${(cap / 1024 / 1024 / 1024).toFixed(0)}GB` : `${Math.floor(cap / 1024 / 1024)}MB`;
+        rejected.push({ name: originalName, reason: `超过「${FILE_GROUPS[meta.group].label}」大小上限 ${limitText}` });
+        continue;
+      }
+
+      // 魔数校验：读取文件头，确认真实文件类型与扩展名匹配，防止伪装文件（如 .png 的脚本）
+      try {
+        const fd = fs.openSync(filePath, 'r');
+        const header = Buffer.alloc(12);
+        fs.readSync(fd, header, 0, 12, 0);
+        fs.closeSync(fd);
+        if (!MAGIC_CHECK(header, ext)) {
+          removeFile(); // 删除伪装文件
+          rejected.push({ name: originalName, reason: '文件内容与扩展名不符（疑似伪装文件）' });
+          continue; // 跳过该文件
+        }
+      } catch (e) {
+        // 读文件头失败则删除该文件，防止异常文件
+        removeFile();
+        rejected.push({ name: originalName, reason: '读取文件失败，请重新上传' });
+        continue;
+      }
+
       const mime = getMime(ext);
       // OA 业务附件（报销/请假/招待/出差/协同等）只落物理文件，不写 files 表：
       // files 表是资料中心的数据源，业务附件写入后会以「未分类」串进资料中心全部视图。
@@ -326,10 +336,230 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
         });
       } catch (e) { /* 日志失败不影响上传 */ }
     }
-    res.json({ success: true, data: fileList });
+    // 全部被拒时走失败响应，让前端直接看到原因；部分成功时随成功响应带上逐条原因
+    if (fileList.length === 0 && rejected.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: rejected.map(r => `${r.name}：${r.reason}`).join('；'),
+        rejected
+      });
+    }
+    res.json({ success: true, data: fileList, rejected });
   } catch (error) {
     console.error('上传文件失败:', error);
     res.status(500).json({ success: false, message: '上传失败' });
+  }
+});
+
+// ============ 分片上传：大文件 / 断点续传 / 秒传 ============
+// 分片临时目录；会话 24 小时过期，init 时顺带清理过期会话与临时片
+const CHUNK_TEMP = path.join(UPLOAD_ROOT, 'temp', 'chunks');
+const CHUNK_TTL_HOURS = 24;
+const FMT_TIME = (d) => new Date(d).toISOString().replace('T', ' ').slice(0, 19);
+const buildFileUrl = (key) => '/uploads/' + String(key).split('/').map(encodeURIComponent).join('/');
+const sessionKeyOf = (digest, name, size, biz) =>
+  crypto.createHash('md5').update(`${digest}|${name}|${size}|${biz}`).digest('hex');
+
+const cleanupExpiredSessions = async (pool) => {
+  try {
+    const [rows] = await pool.execute('SELECT session_key FROM upload_sessions WHERE expires_at < NOW()');
+    for (const r of rows) {
+      try { fs.rmSync(path.join(CHUNK_TEMP, r.session_key), { recursive: true, force: true }); } catch (e) {}
+    }
+    if (rows.length) await pool.execute('DELETE FROM upload_sessions WHERE expires_at < NOW()');
+  } catch (e) { /* 迁移未执行时忽略，不影响普通上传 */ }
+};
+
+// 秒传或合并完成后，保证资料中心 files 表有对应记录（历史会话可能只有物理文件）
+const ensureFileRecord = async (pool, session, storageKey, url) => {
+  if (session.biz !== 'resource') return;
+  await ensureUploadSchema(pool);
+  const [exist] = await pool.execute('SELECT id FROM files WHERE url = ? LIMIT 1', [url]);
+  if (exist.length) return;
+  const ext = String(session.file_name).includes('.') ? String(session.file_name).split('.').pop().toLowerCase() : '';
+  const now = FMT_TIME(new Date());
+  await pool.execute(
+    'INSERT INTO files (name, size, type, url, uploaderId, categoryId, createdAt, mime_type, ext, uploaderName) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [session.file_name, session.file_size, ext, url, session.uploader_id || null, session.category_id || null,
+     now, getMime(ext), ext, session.uploader_name || null]
+  );
+  try {
+    await createOperationLog(pool, {
+      userId: session.uploader_id || null, username: session.uploader_name || '系统',
+      action: 'upload', module: 'file', targetName: session.file_name,
+      detail: `分片上传完成（秒传或续传）${session.file_name}`
+    });
+  } catch (e) { /* 日志失败不影响上传 */ }
+};
+
+// 初始化/查询会话：同内容同名同大小直接秒传（completed），未完成则返回已上传分片让前端补传
+router.post('/upload/init', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    const { digest, name, size, chunkSize, totalChunks, biz = 'resource', categoryId } = req.body || {};
+    if (!/^[a-f0-9]{32}$/i.test(String(digest || ''))) {
+      return res.status(400).json({ success: false, message: '文件摘要格式不正确' });
+    }
+    if (!name || !Number.isFinite(Number(size)) || Number(size) <= 0) {
+      return res.status(400).json({ success: false, message: '文件信息不完整' });
+    }
+    const ext = String(name).includes('.') ? String(name).split('.').pop().toLowerCase() : '';
+    const meta = EXT_INDEX.get(ext);
+    if (!meta) return res.status(400).json({ success: false, message: `不支持的文件格式（.${ext || '?'}）` });
+    const cap = FILE_GROUPS[meta.group].max;
+    if (Number(size) > cap) {
+      const limitText = cap >= 1024 * 1024 * 1024 ? `${(cap / 1024 / 1024 / 1024).toFixed(0)}GB` : `${Math.floor(cap / 1024 / 1024)}MB`;
+      return res.status(400).json({ success: false, message: `超过「${FILE_GROUPS[meta.group].label}」大小上限 ${limitText}` });
+    }
+    const isResource = String(biz) === 'resource';
+    if (isResource && !(await canManageCategoryContent(pool, req, categoryId || null))) {
+      return res.status(403).json({ success: false, message: !categoryId ? '仅管理员可上传到未分类' : '仅分类创建人、共享成员或管理员可向该分类上传文件' });
+    }
+    await cleanupExpiredSessions(pool);
+    const normDigest = String(digest).toLowerCase();
+    const normName = String(name);
+    const key = sessionKeyOf(normDigest, normName, Number(size), String(biz));
+    const [rows] = await pool.execute('SELECT * FROM upload_sessions WHERE session_key = ?', [key]);
+    let session = rows[0];
+    const wantChunk = Number(chunkSize) > 0 ? Number(chunkSize) : 8 * 1024 * 1024;
+    const wantTotal = Number(totalChunks) > 0 ? Number(totalChunks) : Math.ceil(Number(size) / wantChunk);
+
+    if (!session) {
+      await pool.execute(
+        'INSERT INTO upload_sessions (session_key,file_md5,file_name,file_size,chunk_size,total_chunks,uploaded_chunks,biz,category_id,uploader_id,uploader_name,status,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [key, normDigest, normName, Number(size), wantChunk, wantTotal, '[]', String(biz), categoryId || null,
+         req.body.uploaderId || null, getOperator(req) || null, 'uploading', FMT_TIME(new Date()), FMT_TIME(new Date()),
+         FMT_TIME(Date.now() + CHUNK_TTL_HOURS * 3600 * 1000)]
+      );
+      session = { session_key: key, file_md5: normDigest, file_name: normName, file_size: Number(size),
+                  chunk_size: wantChunk, total_chunks: wantTotal, uploaded_chunks: '[]', status: 'uploading',
+                  storage_key: null, biz: String(biz), category_id: categoryId || null,
+                  uploader_id: req.body.uploaderId || null, uploader_name: getOperator(req) || null };
+    }
+
+    // 分片参数不一致（如文件被改动后重新选择）→ 重置会话，避免合并出错
+    if (session.status === 'uploading' && (Number(session.chunk_size) !== wantChunk || Number(session.total_chunks) !== wantTotal)) {
+      await pool.execute('UPDATE upload_sessions SET chunk_size=?, total_chunks=?, uploaded_chunks=?, updated_at=NOW() WHERE session_key=?',
+        [wantChunk, wantTotal, '[]', key]);
+      try { fs.rmSync(path.join(CHUNK_TEMP, key), { recursive: true, force: true }); } catch (e) {}
+      session.uploaded_chunks = '[]'; session.chunk_size = wantChunk; session.total_chunks = wantTotal;
+    }
+
+    if (session.status === 'completed' && session.storage_key) {
+      const url = buildFileUrl(session.storage_key);
+      await ensureFileRecord(pool, session, session.storage_key, url);
+      return res.json({ success: true, done: true, url, name: session.file_name, size: session.file_size, instant: true });
+    }
+
+    let uploaded = [];
+    try { uploaded = JSON.parse(session.uploaded_chunks || '[]'); } catch (e) { uploaded = []; }
+    res.json({ success: true, sessionKey: key, uploadedChunks: uploaded,
+               chunkSize: Number(session.chunk_size), totalChunks: Number(session.total_chunks) });
+  } catch (error) {
+    console.error('分片上传初始化失败:', error);
+    res.status(500).json({ success: false, message: '分片上传初始化失败' });
+  }
+});
+
+// 单片上传：内存接收（单片固定 8MB），落盘到 temp/chunks/<sessionKey>/<index>.part
+const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+router.post('/upload/chunk', chunkUpload.single('chunk'), async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    const { sessionKey, index } = req.body || {};
+    if (!/^[a-f0-9]{32}$/i.test(String(sessionKey || ''))) return res.status(400).json({ success: false, message: '会话标识不正确' });
+    const [rows] = await pool.execute('SELECT * FROM upload_sessions WHERE session_key = ?', [sessionKey]);
+    const session = rows[0];
+    if (!session) return res.status(410).json({ success: false, message: '上传会话不存在或已过期，请重新上传' });
+    if (session.status !== 'uploading') return res.status(409).json({ success: false, message: '该上传会话已完成' });
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= Number(session.total_chunks)) return res.status(400).json({ success: false, message: '分片序号不合法' });
+    if (!req.file) return res.status(400).json({ success: false, message: '缺少分片内容' });
+    const dir = path.join(CHUNK_TEMP, sessionKey);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${i}.part`), req.file.buffer);
+    let uploaded = [];
+    try { uploaded = JSON.parse(session.uploaded_chunks || '[]'); } catch (e) { uploaded = []; }
+    if (!uploaded.includes(i)) uploaded.push(i);
+    uploaded.sort((a, b) => a - b);
+    await pool.execute('UPDATE upload_sessions SET uploaded_chunks = ?, updated_at = NOW() WHERE session_key = ?',
+      [JSON.stringify(uploaded), sessionKey]);
+    res.json({ success: true, index: i, uploaded: uploaded.length, total: Number(session.total_chunks) });
+  } catch (error) {
+    console.error('分片上传失败:', error);
+    res.status(500).json({ success: false, message: '分片上传失败：' + (error?.message || '未知原因') });
+  }
+});
+
+// 合并全部分片 → 魔数校验 → 写 files 表 → 标记会话完成
+router.post('/upload/complete', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    const { sessionKey } = req.body || {};
+    if (!/^[a-f0-9]{32}$/i.test(String(sessionKey || ''))) return res.status(400).json({ success: false, message: '会话标识不正确' });
+    const [rows] = await pool.execute('SELECT * FROM upload_sessions WHERE session_key = ?', [sessionKey]);
+    const session = rows[0];
+    if (!session) return res.status(410).json({ success: false, message: '上传会话不存在或已过期' });
+    if (session.status === 'completed' && session.storage_key) {
+      return res.json({ success: true, done: true, url: buildFileUrl(session.storage_key), name: session.file_name, instant: true });
+    }
+    let uploaded = [];
+    try { uploaded = JSON.parse(session.uploaded_chunks || '[]'); } catch (e) { uploaded = []; }
+    const total = Number(session.total_chunks);
+    if (uploaded.length !== total) {
+      return res.status(400).json({ success: false, message: `还有 ${total - uploaded.length} 个分片未上传，请继续` });
+    }
+    const isResource = String(session.biz) === 'resource';
+    if (isResource && !(await canManageCategoryContent(pool, req, session.category_id || null))) {
+      return res.status(403).json({ success: false, message: '无权限完成该分类的上传' });
+    }
+    const ext = String(session.file_name).includes('.') ? String(session.file_name).split('.').pop().toLowerCase() : '';
+    const meta = EXT_INDEX.get(ext);
+    if (!meta) return res.status(400).json({ success: false, message: '不支持的文件格式' });
+    const dir = path.join(CHUNK_TEMP, sessionKey);
+    const sub = BIZ_DIRS[String(session.biz)] || '';
+    const d = new Date();
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const targetDir = path.join(UPLOAD_ROOT, sub, ym);
+    fs.mkdirSync(targetDir, { recursive: true });
+    const operator = String(session.uploader_name || getOperator(req) || '').replace(/[\\/:*?"<>|\s]/g, '_').slice(0, 20);
+    const finalName = crypto.randomBytes(16).toString('hex') + (operator ? '__' + operator : '') + '.' + ext;
+    const target = path.join(targetDir, finalName);
+    const ws = fs.createWriteStream(target, { flags: 'w' });
+    for (let i = 0; i < total; i++) {
+      const part = path.join(dir, `${i}.part`);
+      if (!fs.existsSync(part)) { ws.destroy(); throw new Error(`分片 ${i} 丢失，请重新上传`); }
+      await new Promise((resolve, reject) => {
+        const rs = fs.createReadStream(part);
+        rs.on('error', reject);
+        ws.on('error', reject);
+        rs.pipe(ws, { end: false });
+        rs.on('end', resolve);
+      });
+    }
+    await new Promise((resolve, reject) => { ws.end(resolve); ws.on('error', reject); });
+    const stat = fs.statSync(target);
+    if (stat.size !== Number(session.file_size)) {
+      fs.unlinkSync(target);
+      return res.status(400).json({ success: false, message: '合并后文件大小不一致，请重新上传' });
+    }
+    const fd = fs.openSync(target, 'r');
+    const header = Buffer.alloc(12);
+    fs.readSync(fd, header, 0, 12, 0);
+    fs.closeSync(fd);
+    if (!MAGIC_CHECK(header, ext)) {
+      fs.unlinkSync(target);
+      return res.status(400).json({ success: false, message: '文件内容与扩展名不符（疑似伪装文件）' });
+    }
+    const storageKey = path.relative(UPLOAD_ROOT, target).replace(/\\/g, '/');
+    await ensureFileRecord(pool, session, storageKey, buildFileUrl(storageKey));
+    await pool.execute('UPDATE upload_sessions SET status = ?, storage_key = ?, updated_at = NOW() WHERE session_key = ?',
+      ['completed', storageKey, sessionKey]);
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    res.json({ success: true, done: true, url: buildFileUrl(storageKey), name: session.file_name, size: stat.size });
+  } catch (error) {
+    console.error('分片合并失败:', error);
+    res.status(500).json({ success: false, message: '分片合并失败：' + (error?.message || '未知原因') });
   }
 });
 

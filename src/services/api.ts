@@ -252,6 +252,19 @@ export const getFiles = async (): Promise<ApiResponse<FileItem[]>> => {
   return response.data;
 };
 
+// 资料中心上传记录（复用操作日志留痕，含已删除文件）
+export interface FileUploadLog {
+  id: number;
+  username: string;
+  action: string;
+  targetId: number | null;
+  targetName: string;
+  detail: string;
+  createdAt: string;
+}
+export const getFileUploadLogs = async (): Promise<ApiResponse<FileUploadLog[]>> =>
+  (await api.get('/file-upload-logs')).data;
+
 // 资料中心：统一分类（业务线）及每类的 文件/文章/项目 计数 + 未分类桶
 export interface ResourceCategoryStat {
   id: number;

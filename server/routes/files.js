@@ -150,14 +150,39 @@ router.get('/files', async (req, res) => {
   const { pool } = req.app.locals;
   try {
     const [files] = await pool.execute(`
-      SELECT f.*, fc.name as category 
+      SELECT f.*, fc.name as category,
+             COALESCE(NULLIF(f.uploaderName, ''), u.username) as uploaderName
       FROM files f 
       LEFT JOIN file_categories fc ON f.categoryId = fc.id
+      LEFT JOIN users u ON f.uploaderId = u.id
       WHERE (f.url IS NULL OR f.url LIKE '/uploads/resources/%' OR f.url NOT LIKE '/uploads/%/%')
     `);
     res.json({ success: true, data: files });
   } catch (error) {
     res.status(500).json({ success: false, message: '获取文件数据失败' });
+  }
+});
+
+// 资料中心上传记录：复用 operation_logs 留痕，含已被删除的文件，按时间倒序。
+// 只取真正的上传动作：upload（upload.js 写入）与 create 中 detail 为「上传文件:」的记录（POST /files 写入），
+// 排除同模块的「创建文件分类」等 create 记录。
+router.get('/file-upload-logs', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, username, action, targetId, targetName, detail, createdAt
+       FROM operation_logs
+       WHERE module = 'file' AND (action = 'upload' OR (action = 'create' AND detail LIKE '上传文件:%'))
+       ORDER BY createdAt DESC LIMIT 100`
+    );
+    const data = rows.map(r => ({
+      ...r,
+      username: String(r.username || '').replace(/^emp_/, '').replace(/_\d+$/, '') || '未知'
+    }));
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('获取上传记录失败:', error);
+    res.status(500).json({ success: false, message: '获取上传记录失败' });
   }
 });
 

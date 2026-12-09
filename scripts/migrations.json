@@ -37,5 +37,6 @@
   "migrations/deal-funnel-reference-v1.2.105.sql",
   "migrations/visit-name-alias-v1.2.106.sql",
   "migrations/sales-customer-id-v1.2.107.sql",
-  "migrations/oa-application-code-v1.2.116.sql"
+  "migrations/oa-application-code-v1.2.116.sql",
+  "migrations/upload-chunk-sessions-v1.2.121.sql"
 ]

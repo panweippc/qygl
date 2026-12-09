@@ -29,11 +29,11 @@
           </div>
           <div class="upload-guide-item">
             <span class="ug-tag" style="background:#FFF2E8">压缩包/安装包</span>
-            <span class="ug-desc">ZIP / RAR / 7Z / TAR / GZ / EXE / MSI / DMG / APK / APPX（≤2G，仅下载）</span>
+            <span class="ug-desc">ZIP / RAR / 7Z / TAR / GZ / EXE / MSI / DMG / APK / APPX（≤5G，仅下载）</span>
           </div>
           <div class="upload-guide-item">
             <span class="ug-tag" style="background:#F6FFED">音视频</span>
-            <span class="ug-desc">MP4 / WEBM / MP3 / WAV / OGG / AVI / MOV / MKV / FLV（≤2G，在线播放）</span>
+            <span class="ug-desc">MP4 / WEBM / MP3 / WAV / OGG / AVI / MOV / MKV / FLV（≤5G，在线播放）</span>
           </div>
           <div class="upload-guide-item">
             <span class="ug-tag" style="background:#F0F5FF">文档/图片</span>
@@ -44,22 +44,25 @@
 
       <div class="upload-area">
         <el-upload
+          v-if="!uploading"
           class="upload-demo"
-          :action="'/api/upload?biz=resource'"
           :auto-upload="true"
-          :headers="uploadHeaders"
-          :data="{ categoryId: effectiveUploadCategoryId, uploaderId: getUserId(), uploaderName: currentUserName() }"
-          :on-success="handleUploadSuccess"
-          :on-error="handleUploadError"
-          name="file"
+          :http-request="handleChunkUploadRequest"
+          :show-file-list="false"
           multiple
         >
           <div class="upload-trigger">
             <el-icon class="upload-icon"><Plus /></el-icon>
             <div class="upload-text">点击或拖拽文件到此处上传</div>
-            <div class="upload-hint">支持 图片 / 文档 / 代码配置 / 压缩包·安装包(≤2G) / 音视频 等格式</div>
+            <div class="upload-hint">支持 图片 / 文档 / 代码配置 / 压缩包·安装包(≤5G) / 音视频 等格式 · 分片上传/断点续传</div>
           </div>
         </el-upload>
+        <div v-else class="upload-progress-box">
+          <div class="upload-text">分片上传中（已启用断点续传）</div>
+          <el-progress :percentage="uploadPercent" :stroke-width="10" style="width: 80%" />
+          <div class="upload-hint">{{ uploadDetail }}</div>
+          <el-button size="small" @click="togglePause">{{ paused ? '继续上传' : '暂停上传' }}</el-button>
+        </div>
       </div>
     </div>
 
@@ -88,13 +91,16 @@
             @click="dupOnly = !dupOnly"
           >{{ dupOnly ? '只看重复 (' + duplicateTotal + ' 个)' : '其中重复文件 ' + duplicateTotal + ' 个' }}</span>
         </h3>
-        <el-input
-          v-model="searchQuery"
-          placeholder="搜索文件名"
-          prefix-icon="Search"
-          class="search-input"
-          clearable
-        />
+        <div class="section-header-actions">
+          <el-button size="small" @click="openUploadLogs">上传记录</el-button>
+          <el-input
+            v-model="searchQuery"
+            placeholder="搜索文件名"
+            prefix-icon="Search"
+            class="search-input"
+            clearable
+          />
+        </div>
       </div>
 
       <!-- 按上传格式分类 + 排序 + 视图切换 -->
@@ -174,7 +180,7 @@
                 <div class="file-card-meta">
                   <span class="file-card-size">{{ formatFileSize(file.size) }}</span>
                   <span class="file-card-date">{{ formatDate(file.createdAt) }}</span>
-                  <span v-if="isManager" class="file-card-uploader">上传人：{{ file.uploaderName || '—' }}</span>
+                  <span class="file-card-uploader">上传人：{{ file.uploaderName || '—' }}</span>
                 </div>
                 <div v-if="scope === 'all'" class="file-card-cat">
                   归属：{{ file.category || '未分类' }}
@@ -234,21 +240,42 @@
         </div>
       </div>
     </el-dialog>
+
+    <!-- 上传记录弹窗 -->
+    <el-dialog v-model="uploadLogVisible" title="资料中心上传记录" width="860px">
+      <div class="upload-log-tip">文件上传留痕（含已删除文件），最近 100 条</div>
+      <el-table :data="uploadLogs" v-loading="uploadLogLoading" size="small" max-height="460">
+        <el-table-column label="上传时间" width="170">
+          <template #default="{ row }">{{ String(row.createdAt || '').replace('T', ' ').slice(0, 19) }}</template>
+        </el-table-column>
+        <el-table-column prop="username" label="上传人" width="110" />
+        <el-table-column label="动作" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" effect="plain">{{ row.action === 'upload' ? '上传' : '旧版上传' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="targetName" label="文件" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="detail" label="说明" min-width="150" show-overflow-tooltip />
+      </el-table>
+      <div v-if="!uploadLogLoading && uploadLogs.length === 0" class="upload-log-empty">暂无上传记录</div>
+      <template #footer>
+        <el-button @click="uploadLogVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRestoreRefresh } from '../../composables/useRestoreRefresh'
 import { Plus, Delete, Download, Document, View } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getFiles, deleteFile as apiDeleteFile, getFileCategories, updateFileCategory,
-  batchUpdateFileCategory, batchDeleteFiles
+  batchUpdateFileCategory, batchDeleteFiles, getFileUploadLogs, type FileUploadLog
 } from '../../services/api'
 import { previewKindOf, isVideo, extOf, groupOf, GROUP_LABEL } from '../../utils/fileTypes'
 import { highlightCode, extToLang } from '../../utils/codeHighlight'
-import { useRoleGuard } from '@/composables/useRoleGuard'
 
 const props = defineProps<{
   categoryId: number | null
@@ -259,8 +286,24 @@ const props = defineProps<{
   managed?: number[] | 'all'
 }>()
 
-// 上传人字段：仅管理员/审批权限用户可见（普通用户不上传人信息）
-const { isManager } = useRoleGuard()
+// 上传记录：所有可见资料中心的用户均可查看上传留痕
+const uploadLogVisible = ref(false)
+const uploadLogLoading = ref(false)
+const uploadLogs = ref<FileUploadLog[]>([])
+
+const openUploadLogs = async () => {
+  uploadLogVisible.value = true
+  uploadLogLoading.value = true
+  try {
+    const res = await getFileUploadLogs()
+    uploadLogs.value = res.success ? (res.data || []) : []
+  } catch (e) {
+    uploadLogs.value = []
+    ElMessage.error('获取上传记录失败')
+  } finally {
+    uploadLogLoading.value = false
+  }
+}
 
 interface FileItem {
   id: number
@@ -478,15 +521,166 @@ const loadCategories = async () => {
   } catch { /* ignore */ }
 }
 
+// ===== 分片上传：8MB/片，3 并发，单片失败重试 3 次，支持断点续传与秒传 =====
+const CHUNK_SIZE = 8 * 1024 * 1024;
+const CHUNK_CONCURRENCY = 3;
+const uploading = ref(false);
+const paused = ref(false);
+const progressState = reactive<Record<string, number>>({});
+let activeUploads = 0;
+const pauseResolvers: Array<() => void> = [];
+
+const uploadPercent = computed(() => {
+  const values = Object.values(progressState);
+  if (!values.length) return 0;
+  return Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+});
+const uploadDetail = computed(() => {
+  const values = Object.values(progressState);
+  return `${values.filter(v => v >= 100).length}/${values.length} 个文件完成 · 总进度 ${uploadPercent.value}%`;
+});
+const waitIfPaused = () => new Promise<void>(resolve => {
+  if (!paused.value) return resolve();
+  pauseResolvers.push(resolve);
+});
+const togglePause = () => {
+  paused.value = !paused.value;
+  if (!paused.value) while (pauseResolvers.length) pauseResolvers.shift()!();
+};
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const withRetry = async <T>(fn: () => Promise<T>, times = 3): Promise<T> => {
+  let last: any;
+  for (let i = 0; i < times; i++) {
+    try { return await fn(); } catch (e) { last = e; if (i < times - 1) await sleep(400 * Math.pow(2, i)); }
+  }
+  throw last;
+};
+const runPool = async (items: number[], limit: number, worker: (index: number) => Promise<void>) => {
+  let cursor = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) await worker(items[cursor++]);
+  }));
+};
+const apiFetch = async (url: string, body?: any, isForm = false) => {
+  const headers: Record<string, string> = { Authorization: `Bearer ${localStorage.getItem('token') || ''}` };
+  let payload: BodyInit | undefined;
+  if (body) {
+    if (isForm) payload = body as FormData;
+    else { headers['Content-Type'] = 'application/json'; payload = JSON.stringify(body); }
+  }
+  const res = await fetch('/api' + url, { method: 'POST', headers, body: payload });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+};
+// 采样摘要：头/中/尾各 1MB + 文件大小，避免把 5GB 文件整体读进内存。
+// 部署机是 HTTP + IP（非安全上下文），crypto.subtle 不可用，降级为确定性 FNV 哈希。
+const fnvHex = (buf: ArrayBuffer): string => {
+  const bytes = new Uint8Array(buf);
+  return [0x811c9dc5, 0x01000193, 0x85ebca6b, 0xc2b2ae35].map(seed => {
+    let h = seed >>> 0;
+    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }).join('');
+};
+const fileDigest = async (f: File): Promise<string> => {
+  const size = f.size;
+  const slice = Math.min(1024 * 1024, size);
+  const mid = Math.floor(size / 2);
+  const blob = new Blob([
+    f.slice(0, slice), f.slice(mid, mid + slice), f.slice(Math.max(0, size - slice)),
+    new Blob([String(size)])
+  ]);
+  const buf = await blob.arrayBuffer();
+  if (globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  }
+  return fnvHex(buf);
+};
+
+const handleChunkUploadRequest = async ({ file }: any) => {
+  const f = file as File;
+  const stateKey = `${f.name}_${f.size}_${f.lastModified}`;
+  activeUploads++;
+  uploading.value = true;
+  progressState[stateKey] = 1;
+  try {
+    const digest = await fileDigest(f);
+    const total = Math.max(1, Math.ceil(f.size / CHUNK_SIZE));
+    const init = await apiFetch('/upload/init', {
+      digest, name: f.name, size: f.size, chunkSize: CHUNK_SIZE, totalChunks: total,
+      biz: 'resource', categoryId: effectiveUploadCategoryId.value,
+      uploaderId: getUserId(), uploaderName: currentUserName()
+    });
+    if (!init.data.success) throw new Error(init.data.message || '初始化失败');
+    if (init.data.done) {
+      progressState[stateKey] = 100;
+      ElMessage.success(`「${f.name}」秒传成功`);
+      return;
+    }
+    const sessionKey = init.data.sessionKey as string;
+    const uploaded: number[] = init.data.uploadedChunks || [];
+    const pending = Array.from({ length: total }, (_, i) => i).filter(i => !uploaded.includes(i));
+    let doneChunks = uploaded.length;
+    progressState[stateKey] = Math.round(doneChunks / total * 95);
+    await runPool(pending, CHUNK_CONCURRENCY, async (i) => {
+      await waitIfPaused();
+      const blob = f.slice(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, f.size));
+      await withRetry(async () => {
+        const fd = new FormData();
+        fd.append('chunk', blob);
+        fd.append('sessionKey', sessionKey);
+        fd.append('index', String(i));
+        const r = await apiFetch('/upload/chunk', fd, true);
+        if (!r.data.success) throw new Error(r.data.message || `第 ${i + 1} 片上传失败`);
+      });
+      doneChunks++;
+      progressState[stateKey] = Math.round(doneChunks / total * 95);
+    });
+    const done = await apiFetch('/upload/complete', { sessionKey });
+    if (!done.data.success) throw new Error(done.data.message || '合并失败');
+    progressState[stateKey] = 100;
+    ElMessage.success(`「${f.name}」上传成功${uploaded.length ? '（断点续传）' : ''}`);
+    await loadFiles();
+  } catch (e) {
+    progressState[stateKey] = 0;
+    ElMessage.error(`「${f.name}」上传失败：${(e as Error)?.message || '未知原因'}`);
+  } finally {
+    activeUploads = Math.max(0, activeUploads - 1);
+    if (!activeUploads) {
+      uploading.value = false;
+      paused.value = false;
+      Object.keys(progressState).forEach(k => delete progressState[k]);
+    }
+  }
+};
+
 const handleUploadSuccess = async (response: any) => {
   if (response.success) {
-    ElMessage.success('文件上传成功')
+    // 后端会把被拒文件逐条返回原因：部分成功时也要让用户看到，避免"提示成功但文件没出现"
+    const rejected: Array<{ name: string; reason: string }> = response.rejected || []
+    if (rejected.length > 0) {
+      const text = rejected.slice(0, 5).map(r => `${r.name}：${r.reason}`).join('；')
+      ElMessage.warning({
+        message: `${text}${rejected.length > 5 ? ` 等 ${rejected.length} 个文件` : ''}（其余文件上传成功）`,
+        duration: 8000,
+        showClose: true
+      })
+    } else {
+      ElMessage.success('文件上传成功')
+    }
     await loadFiles()
   } else {
-    ElMessage.error('上传文件失败: ' + (response.message || ''))
+    ElMessage.error('上传文件失败：' + (response.message || '未知原因'))
   }
 }
-const handleUploadError = () => ElMessage.error('上传文件失败')
+const handleUploadError = (err: any) => {
+  let reason = ''
+  try {
+    const data = typeof err?.response?.data === 'string' ? JSON.parse(err.response.data) : err?.response?.data
+    reason = data?.message || data?.error || ''
+  } catch { /* ignore */ }
+  ElMessage.error('上传文件失败：' + (reason || err?.message || '网络或服务异常，请稍后重试'))
+}
 
 const downloadFile = (file: FileItem) => {
   const a = document.createElement('a')
@@ -630,9 +824,13 @@ onMounted(() => { loadFiles(); loadCategories() })
 .upload-icon { font-size: 2.5rem; color: rgba(30, 90, 168,0.6); }
 .upload-text { font-size: 1.1rem; color: #333; font-weight: 500; }
 .upload-hint { font-size: 0.9rem; color: rgba(51,51,51,0.6); }
+.upload-progress-box { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem; padding: 1rem 0; }
 
 .file-section { background: rgba(255,255,255,0.8); border: 1px solid rgba(30, 90, 168,0.3); border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem; gap: 1rem; flex-wrap: wrap; }
+.section-header-actions { display: flex; align-items: center; gap: 0.6rem; }
+.upload-log-tip { font-size: 0.82rem; color: #8a94a6; margin-bottom: 0.75rem; }
+.upload-log-empty { text-align: center; color: #8a94a6; padding: 2rem 0; }
 .section-subtitle { font-size: 1.15rem; font-weight: 600; color: #333; margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .count-badge { background: rgba(30, 90, 168,0.15); color: #2E6FB8; font-size: 0.8rem; padding: 0.1rem 0.55rem; border-radius: 10px; font-weight: 600; }
 .dup-hint { font-size: 0.75rem; font-weight: 400; color: #d48806; background: rgba(250,173,20,0.12); padding: 0.1rem 0.5rem; border-radius: 10px; cursor: pointer; user-select: none; transition: all 0.15s; }
