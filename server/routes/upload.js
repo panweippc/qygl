@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createOperationLog, getOperator } from '../utils/audit.js';
 import { getResourceIdentity, getCategoryCreator, canManageCategoryContent } from '../utils/resourcePerm.js';
+import { putFile, getObjectStream, isMinioEnabled } from '../utils/minioStorage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -313,6 +314,9 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
       }
 
       const mime = getMime(ext);
+      // MinIO 持久化：本地文件保留作缓存/兜底，同步推一份到桶（object key = storageKey）。
+      // 推送失败不阻断上传（本地文件仍在），读取端本地缺失时会从桶兜底。
+      if (isMinioEnabled()) await putFile(storageKey, filePath);
       // OA 业务附件（报销/请假/招待/出差/协同等）只落物理文件，不写 files 表：
       // files 表是资料中心的数据源，业务附件写入后会以「未分类」串进资料中心全部视图。
       // 附件的 url 由业务申请自己的 attachments JSON 保存，下载走 /uploads 静态服务，不依赖 files 表。
@@ -552,6 +556,8 @@ router.post('/upload/complete', async (req, res) => {
       return res.status(400).json({ success: false, message: '文件内容与扩展名不符（疑似伪装文件）' });
     }
     const storageKey = path.relative(UPLOAD_ROOT, target).replace(/\\/g, '/');
+    // MinIO 持久化：合并后的大文件推一份到桶（object key = storageKey），本地保留作缓存
+    if (isMinioEnabled()) await putFile(storageKey, target);
     await ensureFileRecord(pool, session, storageKey, buildFileUrl(storageKey));
     await pool.execute('UPDATE upload_sessions SET status = ?, storage_key = ?, updated_at = NOW() WHERE session_key = ?',
       ['completed', storageKey, sessionKey]);
@@ -564,7 +570,7 @@ router.post('/upload/complete', async (req, res) => {
 });
 
 // 附件下载（保持上传时的原始文件名，不预览直接下载）
-router.get('/attachments/download', (req, res) => {
+router.get('/attachments/download', async (req, res) => {
   try {
     const file = decodeURIComponent(req.query.file || '');
     const rawName = decodeURIComponent(req.query.name || '');
@@ -579,10 +585,13 @@ router.get('/attachments/download', (req, res) => {
     if (!filePath.startsWith(UPLOAD_ROOT + path.sep)) {
       return res.status(400).json({ success: false, message: '非法文件路径' });
     }
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ success: false, message: '文件不存在' });
-    }
-    res.download(filePath, safeName);
+    if (fs.existsSync(filePath)) return res.download(filePath, safeName);
+    // 本地缺失：从 MinIO 桶兜底拉流（迁移后本地文件可清理）
+    const stream = await getObjectStream(parts.join('/'));
+    if (!stream) return res.status(404).json({ success: false, message: '文件不存在' });
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+    stream.on('error', () => { try { res.destroy(); } catch (e) {} });
+    stream.pipe(res);
   } catch (error) {
     console.error('附件下载失败:', error);
     res.status(500).json({ success: false, message: '下载失败' });

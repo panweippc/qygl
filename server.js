@@ -19,7 +19,14 @@ const __dirname = path.dirname(__filename);
 const app = express();
 // nginx 反向代理会透传 X-Forwarded-For，express-rate-limit 需要 trust proxy 否则按请求抛 ValidationError
 app.set('trust proxy', 1);
-import 'dotenv/config'
+import dotenv from 'dotenv'
+dotenv.config()
+// MinIO 配置定向覆盖：系统里可能残留 MINIO_ENDPOINT 完整 URL 或 root 凭据，
+// dotenv 默认不覆盖已存在的环境变量，会导致 .env 里的专用账号失效、误用 root 或串桶。
+const _minioEnv = dotenv.parse(fs.readFileSync('.env', 'utf8'))
+for (const k of ['MINIO_ENABLED', 'MINIO_ENDPOINT', 'MINIO_PORT', 'MINIO_USE_SSL', 'MINIO_ACCESS_KEY', 'MINIO_SECRET_KEY', 'MINIO_BUCKET']) {
+  if (_minioEnv[k] !== undefined) process.env[k] = _minioEnv[k]
+}
 
 // 应用版本：构建/部署时拉取的 git 标签（v1.2.x）。Jenkins 走 `git reset --hard origin/main`，
 // 标签指向当前 main HEAD，故 `git describe --tags` 即返回对应版本号；非 git 环境回退到 env 或 dev。
@@ -347,7 +354,35 @@ app.use('/uploads', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
   }
   next();
-}, express.static('uploads'));
+}, express.static('uploads'), async (req, res, next) => {
+  // 本地磁盘未命中 → 从 MinIO 桶兜底（迁移后本地文件可清理，URL 保持不变）
+  // 注意：express.static 只对 GET/HEAD 走文件查找，其他方法直接 next，这里也要放行
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  let key;
+  try { key = decodeURIComponent(req.path || '').replace(/^\/+/, ''); } catch (e) { return next(); }
+  const parts = key.split('/');
+  if (!key || parts.some(p => !p || p === '.' || p === '..')) return next();
+  try {
+    const { getObjectStream, isMinioEnabled } = await import('./server/utils/minioStorage.js');
+    if (!isMinioEnabled()) return next();
+    const stream = await getObjectStream(key);
+    if (!stream) return next();
+    // 危险类型同样强制下载
+    if (DANGEROUS_UPLOAD_EXT.test(key)) {
+      res.setHeader('Content-Disposition', 'attachment');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
+    const ext = key.includes('.') ? key.split('.').pop().toLowerCase() : '';
+    const mime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', pdf: 'application/pdf', zip: 'application/zip',
+      mp4: 'video/mp4', mp3: 'audio/mpeg', txt: 'text/plain', json: 'application/json' }[ext] || 'application/octet-stream';
+    res.setHeader('Content-Type', mime);
+    stream.on('error', () => { try { res.destroy(); } catch (e) {} });
+    stream.pipe(res);
+  } catch (e) {
+    console.error('[uploads] MinIO 兜底读取失败:', key, e.message);
+    next();
+  }
+});
 
 // 创建数据库连接池（含超时与连接泄漏防护）
 const pool = mysql.createPool({
