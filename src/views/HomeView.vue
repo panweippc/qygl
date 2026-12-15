@@ -44,7 +44,7 @@
           </section>
 
           <!-- 通讯录：左侧部门筛选 + 右侧人员卡片（每行 5 人，横向） -->
-          <section class="section-block">
+          <section class="section-block" ref="directorySectionRef">
             <div class="section-title">通讯录<span class="section-count">（{{ contactsStats.total }} 人）</span></div>
             <div class="contacts-layout">
               <aside v-show="showDeptFilter" class="dept-filter">
@@ -145,8 +145,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import DashboardHeader from '../components/DashboardHeader.vue'
 import DashboardSidebar from '../components/DashboardSidebar.vue'
 import DashboardFooter from '../components/DashboardFooter.vue'
@@ -157,6 +157,7 @@ import {
 } from '../services/api'
 
 const router = useRouter()
+const route = useRoute()
 const guard = useRoleGuard()
 
 // 项目链接多网址：project_link/link 单字段按换行分隔存多个网址（兼容历史单链接）
@@ -272,6 +273,7 @@ const quickActions = computed<HomeOperation[]>(() => {
 })
 
 // ---------- 通讯录 ----------
+const directorySectionRef = ref<HTMLElement | null>(null)
 const contactsList = ref<any[]>([])
 const contactsStats = computed(() => ({
   total: contactsList.value.length
@@ -329,6 +331,7 @@ const loadContactsData = async () => {
       contactsList.value = res.data
     }
   } catch { /* 忽略：不影响主面板 */ }
+  applyDirectoryQuery()
 }
 
 // 通讯录个人详情弹窗
@@ -338,6 +341,19 @@ function openContact(c: any) {
   selectedContact.value = c
   contactDialogVisible.value = true
 }
+
+// 全局搜索「员工 / 通讯录」无管理权限时跳到这里：定位通讯录并打开对应人员详情
+async function applyDirectoryQuery() {
+  if (route.query.panel !== 'directory') return
+  await nextTick()
+  directorySectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const contactId = Number(route.query.contactId)
+  if (!contactId) return
+  const target = contactsList.value.find(c => Number(c.id) === contactId)
+  if (target) openContact(target)
+}
+watch(() => route.query.contactId, applyDirectoryQuery)
+
 function progressStageText(p: number): string {
   if (!p || p <= 0) return '未开始'
   if (p <= 30) return '初期'

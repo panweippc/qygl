@@ -4,6 +4,52 @@ const router = express.Router();
 // 与 knowledge.js / files.js 保持一致的管理员白名单口径（文章阅读权限、分类管理口径）
 const MANAGER_ROLES = ['系统管理员', '总经理', '技术部经理', '销售部经理', '财务总监'];
 
+// 资料中心文件白名单：与 resource-center.js / files.js 同一口径，避免业务附件被搜进资料中心
+const RESOURCE_FILE_WHERE = (alias) =>
+  `(${alias}.url IS NULL OR ${alias}.url LIKE '/uploads/resources/%' OR ${alias}.url NOT LIKE '/uploads/%/%')`;
+
+// 取当前用户的菜单路径集合，口径与 /api/user/permissions 一致。
+// 全局搜索的跳转目标必须以此为准，不能再按角色硬编码。
+async function getUserMenuPaths(pool, username) {
+  if (!username) return new Set();
+  if (username === '管理员') return new Set(['*']);
+  try {
+    const [employees] = await pool.execute('SELECT * FROM employees WHERE name = ?', [username]);
+    if (employees.length === 0) return new Set();
+    const employee = employees[0];
+    let permissions = [];
+    if (employee.roleId) {
+      const [rows] = await pool.execute(
+        `SELECT m.path FROM role_permissions rp JOIN menus m ON rp.menuId = m.id WHERE rp.roleId = ?`,
+        [employee.roleId]
+      );
+      permissions = rows;
+    }
+    if (permissions.length === 0) {
+      let fallbackRoleName = '';
+      if (employee.department === '管理部门' && employee.position === '总经理') fallbackRoleName = '总经理';
+      else if (employee.department === '技术部') fallbackRoleName = '技术部经理';
+      else if (employee.department === '销售部') fallbackRoleName = '销售部经理';
+      else if (employee.department === '财务部') fallbackRoleName = employee.position === '财务总监' ? '财务总监' : '普通员工';
+      else fallbackRoleName = '普通员工';
+      if (fallbackRoleName) {
+        const [roles] = await pool.execute('SELECT id FROM roles WHERE name = ?', [fallbackRoleName]);
+        if (roles.length > 0) {
+          const [rows] = await pool.execute(
+            `SELECT m.path FROM role_permissions rp JOIN menus m ON rp.menuId = m.id WHERE rp.roleId = ?`,
+            [roles[0].id]
+          );
+          permissions = rows;
+        }
+      }
+    }
+    return new Set(permissions.map(p => p.path).filter(Boolean));
+  } catch (error) {
+    console.error('搜索权限加载失败:', error.message);
+    return new Set();
+  }
+}
+
 // 日期格式化：后端 mysql2 返回的 Date 转为 YYYY-MM-DD
 function fmtDate(d) {
   if (!d) return '';
@@ -51,6 +97,8 @@ router.get('/search', async (req, res) => {
   const userName = user.name || '';
   const userRole = user.roleName || '';
   const isManager = MANAGER_ROLES.includes(userRole);
+  const menuPaths = await getUserMenuPaths(pool, userName);
+  const canManageEmployees = menuPaths.has('*') || menuPaths.has('/employee-management');
   const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
   try {
     const groups = [];
@@ -70,11 +118,16 @@ router.get('/search', async (req, res) => {
       const [rows] = await pool.execute(
         `SELECT e.id, e.name, e.department, e.position, e.phone, e.email
          FROM employees e LEFT JOIN roles r ON e.roleId = r.id ${w} ORDER BY e.id DESC LIMIT ${limit}`, p);
-      pushGroup('employee', '员工 / 通讯录', rows.map(r => ({
-        id: r.id, type: 'employee', title: r.name,
+      const employeeItems = rows.map(r => ({
+        id: r.id,
+        type: canManageEmployees ? 'employee' : 'directory',
+        title: r.name,
         sub: `${r.department || ''} · ${r.position || ''} · ${r.phone || ''}`,
-        route: '/employee-management', query: {}
-      })));
+        // 有员工管理菜单才进管理页；否则统一落到首页通讯录，只展示通讯录字段
+        route: canManageEmployees ? '/employee-management' : '/',
+        query: canManageEmployees ? { id: r.id } : { panel: 'directory', contactId: r.id }
+      }));
+      pushGroup('employee', '员工 / 通讯录', employeeItems);
     }
 
     // 2. OA 申请（六类，仅本人或管理员）
@@ -150,11 +203,13 @@ router.get('/search', async (req, res) => {
     // 3. 资料中心（文件 / 文章 / 项目，沿用阅读权限）
     {
       const rcItems = [];
-      // 3.1 文件（全员可见）
-      const fw = keyword ? 'WHERE f.name LIKE ?' : '';
-      const fp = keyword ? [like] : [];
+      // 3.1 文件（全员可见；套资料中心白名单，文件名或分类名命中均返回）
+      const fw = []; const fp = [];
+      if (keyword) { fw.push('(f.name LIKE ? OR fc.name LIKE ?)'); fp.push(like, like); }
+      fw.push(RESOURCE_FILE_WHERE('f'));
+      const fwStr = ' WHERE ' + fw.join(' AND ');
       const [files] = await pool.execute(
-        `SELECT f.id, f.name, f.createdAt, fc.name AS categoryName FROM files f LEFT JOIN file_categories fc ON f.categoryId = fc.id ${fw} ORDER BY f.createdAt DESC LIMIT ${limit}`, fp);
+        `SELECT f.id, f.name, f.createdAt, fc.name AS categoryName FROM files f LEFT JOIN file_categories fc ON f.categoryId = fc.id${fwStr} ORDER BY f.createdAt DESC LIMIT ${limit}`, fp);
       files.forEach(r => rcItems.push({ id: r.id, type: 'file', title: r.name,
         sub: `文件 · ${r.categoryName || '未分类'} · ${fmtDate(r.createdAt)}`, route: '/resource-center', query: { id: r.id, tab: 'file' } }));
       // 3.2 文章（非管理员按阅读权限过滤）
@@ -177,6 +232,17 @@ router.get('/search', async (req, res) => {
       projects.forEach(r => rcItems.push({ id: r.id, type: 'project-info', title: r.project_name,
         sub: `项目信息 · ${r.manager || ''} · ${fmtDate(r.created_at)}`, route: '/resource-center', query: { id: r.id, tab: 'project' } }));
       pushGroup('resource', '资料中心', rcItems);
+
+      // 3.4 资料中心分类（分类名本身也要能被搜到，点击直接定位到该分类）
+      const cw = keyword ? 'WHERE name LIKE ?' : '';
+      const cp = keyword ? [like] : [];
+      const [categories] = await pool.execute(
+        `SELECT id, name, description FROM file_categories ${cw} ORDER BY id DESC LIMIT ${limit}`, cp);
+      pushGroup('file-category', '资料中心分类', categories.map(c => ({
+        id: c.id, type: 'file-category', title: c.name,
+        sub: `分类 · ${c.description || '资料中心'}`,
+        route: '/resource-center', query: { tab: 'files', categoryId: c.id }
+      })));
     }
 
     // 4. 客户（全员可见）

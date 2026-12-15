@@ -65,10 +65,13 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useGlobalSearch, type SearchItem } from '../composables/useGlobalSearch'
+import { useMenuPermission } from '../composables/useMenuPermission'
 import { highlight } from '../utils/highlight'
 
 const router = useRouter()
+const { permissions, hasMenu } = useMenuPermission()
 const { visible, keyword, results, total, loading, close, onInput } = useGlobalSearch()
 const localKeyword = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -82,9 +85,9 @@ function globalIndex(gi: number, ii: number) {
 }
 function typeLabel(t: string) {
   const map: Record<string, string> = {
-    employee: '员工', leave: '请假', reimbursement: '报销', entertainment: '招待',
+    employee: '员工', directory: '联系人', leave: '请假', reimbursement: '报销', entertainment: '招待',
     meeting: '会议', 'business-trip': '出差', project: '协同', file: '文件',
-    article: '文章', 'project-info': '项目', customer: '客户', announcement: '公告', log: '日志'
+    'file-category': '分类', article: '文章', 'project-info': '项目', customer: '客户', announcement: '公告', log: '日志'
   }
   return map[t] || t
 }
@@ -105,7 +108,13 @@ function goActive() {
 }
 function go(it: SearchItem) {
   close()
-  router.push({ path: it.route, query: it.query || {} })
+  // 后端已按菜单权限下发路由；这里再做一次前端兜底，避免缓存未刷新时误跳无权限页面。
+  const target = { path: it.route, query: { ...(it.query || {}) } }
+  if (target.path !== '/' && permissions.value.length > 0 && !hasMenu(target.path)) {
+    ElMessage.warning('你没有查看该内容的权限')
+    return
+  }
+  router.push(target)
 }
 </script>
 
@@ -130,9 +139,9 @@ function go(it: SearchItem) {
   flex-shrink: 0; font-size: 11px; color: #fff; border-radius: 6px; padding: 2px 7px; min-width: 32px; text-align: center;
   background: #909399;
 }
-.gs-badge-employee, .gs-badge-customer { background: #378add; }
+.gs-badge-employee, .gs-badge-directory, .gs-badge-customer { background: #378add; }
 .gs-badge-leave, .gs-badge-reimbursement, .gs-badge-entertainment, .gs-badge-meeting, .gs-badge-business-trip, .gs-badge-project { background: #ef9f27; }
-.gs-badge-file, .gs-badge-article, .gs-badge-project-info { background: #0f6e56; }
+.gs-badge-file, .gs-badge-file-category, .gs-badge-article, .gs-badge-project-info { background: #0f6e56; }
 .gs-badge-announcement { background: #534ab7; }
 .gs-badge-log { background: #5f5e5a; }
 .gs-text { flex: 1; min-width: 0; }

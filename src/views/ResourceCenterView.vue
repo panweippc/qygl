@@ -273,6 +273,21 @@ const editCat = ref({ id: 0, name: '', description: '', owner: '', is_shared: 0 
 const selectAll = () => { selected.value = { id: 'all', name: '全部' } }
 const selectCategory = (id: number | null, name: string) => { selected.value = { id, name } }
 
+// 全局搜索分类结果带 categoryId 进来时，定位到对应分段与分类
+const applyCategoryQuery = () => {
+  const raw = route.query.categoryId
+  if (raw === undefined || raw === null || raw === '') return false
+  const id = Number(raw)
+  if (!Number.isFinite(id)) return false
+  const tab = String(route.query.tab || 'files')
+  activeSegment.value = tab === 'articles' ? 'articles' : tab === 'projects' ? 'projects' : 'files'
+  if (id === -1) { selectAll(); return true }
+  const cat = stats.value.categories.find(c => c.id === id)
+  if (!cat) return false
+  selectCategory(cat.id, cat.name)
+  return true
+}
+
 const loadCategories = async () => {
   try {
     const res = await getResourceCenterCategories()
@@ -427,11 +442,11 @@ watch(visibleSegments, (vs) => {
   if (!vs.find(s => s.key === activeSegment.value) && vs.length > 0) activeSegment.value = vs[0].key
 }, { immediate: true })
 
-onMounted(() => {
-  loadCategories()
+onMounted(async () => {
+  await loadCategories()
   if (route.query.action === 'upload') {
     enterUploadMode()
-  } else {
+  } else if (!applyCategoryQuery()) {
     // 默认选中第一个分类（若有），否则全部
     getFileCategories().then(res => {
       if (res.success && res.data && res.data.length > 0) selected.value = { id: res.data[0].id, name: res.data[0].name }
@@ -448,6 +463,11 @@ const enterUploadMode = () => {
 watch(
   () => route.query.action,
   (val) => { if (val === 'upload') enterUploadMode() }
+)
+// 已在资料中心页时再次从全局搜索进入分类结果
+watch(
+  () => route.query.categoryId,
+  (val) => { if (val !== undefined && val !== '') applyCategoryQuery() }
 )
 </script>
 
