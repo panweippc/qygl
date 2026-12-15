@@ -65,13 +65,10 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { useGlobalSearch, type SearchItem } from '../composables/useGlobalSearch'
-import { useMenuPermission } from '../composables/useMenuPermission'
 import { highlight } from '../utils/highlight'
 
 const router = useRouter()
-const { permissions, hasMenu } = useMenuPermission()
 const { visible, keyword, results, total, loading, close, onInput } = useGlobalSearch()
 const localKeyword = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -108,13 +105,10 @@ function goActive() {
 }
 function go(it: SearchItem) {
   close()
-  // 后端已按菜单权限下发路由；这里再做一次前端兜底，避免缓存未刷新时误跳无权限页面。
-  const target = { path: it.route, query: { ...(it.query || {}) } }
-  if (target.path !== '/' && permissions.value.length > 0 && !hasMenu(target.path)) {
-    ElMessage.warning('你没有查看该内容的权限')
-    return
-  }
-  router.push(target)
+  // 权限由后端 /search 统一把控：员工按菜单分流、OA/日志按本人、公告/文章按角色过滤，
+  // 下发结果本身不含越权数据。此前用 hasMenu 精确匹配主菜单路径，会把不在菜单表的
+  // OA 子路由（如 /leave-application）误判为无权限而拦截，导致点击无跳转，故移除前端兜底。
+  router.push({ path: it.route, query: { ...(it.query || {}) } })
 }
 </script>
 

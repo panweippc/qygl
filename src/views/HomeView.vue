@@ -343,16 +343,19 @@ function openContact(c: any) {
 }
 
 // 全局搜索「员工 / 通讯录」无管理权限时跳到这里：定位通讯录并打开对应人员详情
+// 兼容 contactId（驼峰）与 contactid（全小写）两种写法：部署机上曾出现全小写参数，
+// 后端/前端历史版本不一致时也能定位到人。
+const readContactId = () => Number(route.query.contactId ?? route.query.contactid)
 async function applyDirectoryQuery() {
   if (route.query.panel !== 'directory') return
   await nextTick()
   directorySectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  const contactId = Number(route.query.contactId)
+  const contactId = readContactId()
   if (!contactId) return
   const target = contactsList.value.find(c => Number(c.id) === contactId)
   if (target) openContact(target)
 }
-watch(() => route.query.contactId, applyDirectoryQuery)
+watch([() => route.query.contactId, () => route.query.contactid], applyDirectoryQuery)
 
 function progressStageText(p: number): string {
   if (!p || p <= 0) return '未开始'
