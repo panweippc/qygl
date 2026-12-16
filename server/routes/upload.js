@@ -469,16 +469,25 @@ router.post('/upload/init', async (req, res) => {
 const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 router.post('/upload/chunk', chunkUpload.single('chunk'), async (req, res) => {
   const { pool } = req.app.locals;
+  let connection;
   try {
     const { sessionKey, index } = req.body || {};
     if (!/^[a-f0-9]{32}$/i.test(String(sessionKey || ''))) return res.status(400).json({ success: false, message: '会话标识不正确' });
-    const [rows] = await pool.execute('SELECT * FROM upload_sessions WHERE session_key = ?', [sessionKey]);
-    const session = rows[0];
-    if (!session) return res.status(410).json({ success: false, message: '上传会话不存在或已过期，请重新上传' });
-    if (session.status !== 'uploading') return res.status(409).json({ success: false, message: '该上传会话已完成' });
     const i = Number(index);
-    if (!Number.isInteger(i) || i < 0 || i >= Number(session.total_chunks)) return res.status(400).json({ success: false, message: '分片序号不合法' });
+    if (!Number.isInteger(i) || i < 0) return res.status(400).json({ success: false, message: '分片序号不合法' });
     if (!req.file) return res.status(400).json({ success: false, message: '缺少分片内容' });
+
+    // 前端 3 并发传片，旧的「读数组→push→整串写回」会被并发请求互相覆盖，
+    // 导致分片已落盘但会话里的 uploaded_chunks 少记，complete 报「还有 N 个分片未上传」。
+    // 这里用事务 + FOR UPDATE 锁住会话行，把读-改-写串行化。
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.execute('SELECT * FROM upload_sessions WHERE session_key = ? FOR UPDATE', [sessionKey]);
+    const session = rows[0];
+    if (!session) { await connection.rollback(); return res.status(410).json({ success: false, message: '上传会话不存在或已过期，请重新上传' }); }
+    if (session.status !== 'uploading') { await connection.rollback(); return res.status(409).json({ success: false, message: '该上传会话已完成' }); }
+    if (i >= Number(session.total_chunks)) { await connection.rollback(); return res.status(400).json({ success: false, message: '分片序号不合法' }); }
+
     const dir = path.join(CHUNK_TEMP, sessionKey);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, `${i}.part`), req.file.buffer);
@@ -486,12 +495,16 @@ router.post('/upload/chunk', chunkUpload.single('chunk'), async (req, res) => {
     try { uploaded = JSON.parse(session.uploaded_chunks || '[]'); } catch (e) { uploaded = []; }
     if (!uploaded.includes(i)) uploaded.push(i);
     uploaded.sort((a, b) => a - b);
-    await pool.execute('UPDATE upload_sessions SET uploaded_chunks = ?, updated_at = NOW() WHERE session_key = ?',
+    await connection.execute('UPDATE upload_sessions SET uploaded_chunks = ?, updated_at = NOW() WHERE session_key = ?',
       [JSON.stringify(uploaded), sessionKey]);
+    await connection.commit();
     res.json({ success: true, index: i, uploaded: uploaded.length, total: Number(session.total_chunks) });
   } catch (error) {
+    if (connection) { try { await connection.rollback(); } catch (e) {} }
     console.error('分片上传失败:', error);
     res.status(500).json({ success: false, message: '分片上传失败：' + (error?.message || '未知原因') });
+  } finally {
+    if (connection) connection.release();
   }
 });
 

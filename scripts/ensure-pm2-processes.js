@@ -28,8 +28,8 @@ const PROCESSES = [
   { name: 'qygl-health',             script: ROOT + '/scripts/monitor-health.js',           cron: null, cwd: ROOT },
   { name: 'qygl-backup',             script: ROOT + '/scripts/auto-backup.js',              cron: null, cwd: ROOT },
   { name: 'qygl-cleanup',            script: ROOT + '/scripts/cleanup-logs.js',             cron: null, cwd: ROOT },
-  // qygl-security-audit 默认不自动重建：它会执行 npm audit，Windows 下可能弹出 cmd 窗口干扰桌面；如需启用请取消下面注释
-  // { name: 'qygl-security-audit',     script: ROOT + '/scripts/security-audit.js',           cron: '0 4 * * 1', cwd: ROOT },
+  // 依赖安全审计：每周一 04:00 执行 npm audit --omit=dev；脚本已设 windowsHide，不会弹 cmd 窗口（等保整改 A4 启用）
+  { name: 'qygl-security-audit',     script: ROOT + '/scripts/security-audit.js',           cron: '0 4 * * 1', cwd: ROOT },
   { name: 'qygl-inactive',           script: ROOT + '/scripts/inactive-account-check.js',    cron: null, cwd: ROOT },
 ]
 

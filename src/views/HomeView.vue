@@ -106,7 +106,7 @@
     </div>
 
     <!-- 通讯录个人详情弹窗 -->
-    <el-dialog v-model="contactDialogVisible" :title="selectedContact ? (selectedContact.name + ' · 详细信息') : '通讯录详情'" width="640px" align-center destroy-on-close>
+    <el-dialog v-model="contactDialogVisible" :title="selectedContact ? (selectedContact.name + ' · 详细信息') : '通讯录详情'" width="640px" align-center destroy-on-close @closed="clearDirectoryQuery">
       <div v-if="selectedContact" class="contact-detail">
         <div class="cd-section">
           <div class="cd-row"><span class="cd-label">姓名</span><span class="cd-value">{{ selectedContact.name }}</span></div>
@@ -349,13 +349,25 @@ const readContactId = () => Number(route.query.contactId ?? route.query.contacti
 async function applyDirectoryQuery() {
   if (route.query.panel !== 'directory') return
   await nextTick()
-  directorySectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // 不再调用 scrollIntoView：它会连带滚动整个外层页面容器，导致顶部导航、
+  // 左侧菜单被滚出视口、底部露出空白。详情弹窗本身居中显示，无需滚动定位。
   const contactId = readContactId()
   if (!contactId) return
   const target = contactsList.value.find(c => Number(c.id) === contactId)
   if (target) openContact(target)
 }
 watch([() => route.query.contactId, () => route.query.contactid], applyDirectoryQuery)
+
+// 关闭详情弹窗后清掉定位参数，避免 URL 残留 ?panel=directory&contactid=xx
+// 用 replace 不留历史记录，用户点浏览器返回不会再次弹出详情。
+function clearDirectoryQuery() {
+  if (route.query.panel !== 'directory') return
+  const query = { ...route.query }
+  delete query.panel
+  delete query.contactId
+  delete query.contactid
+  router.replace({ path: route.path, query })
+}
 
 function progressStageText(p: number): string {
   if (!p || p <= 0) return '未开始'

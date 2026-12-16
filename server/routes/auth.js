@@ -32,20 +32,17 @@ const isLocked = (username, ip) => {
   return false;
 };
 
-const recordFailure = (username, ip) => {
+const recordFailure = (username, ip, pool) => {
   const key = failKey(username, ip);
   const rec = loginFailures.get(key) || { count: 0 };
   rec.count += 1;
   if (rec.count >= FAILED_LIMIT && !rec.lockedUntil) {
     rec.lockedUntil = Date.now() + LOCK_MINUTES * 60 * 1000;
+    const detail = `账号 ${username || '未知'} 连续 ${FAILED_LIMIT} 次登录失败，已被锁定 ${LOCK_MINUTES} 分钟（来源IP: ${ip}）`;
     // 达到锁定阈值：写入独立安全告警日志（暴力破解/异常登录检测）
-    writeSecurityAlert({
-      level: 'HIGH',
-      type: 'login_brute_force',
-      username,
-      ip,
-      detail: `账号 ${username || '未知'} 连续 ${FAILED_LIMIT} 次登录失败，已被锁定 ${LOCK_MINUTES} 分钟（来源IP: ${ip}）`
-    });
+    writeSecurityAlert({ level: 'HIGH', type: 'login_brute_force', username, ip, detail });
+    // 等保整改 B2：站内通知管理员（非阻塞，失败不影响登录流程）
+    if (pool) notifyAdmins(pool, { username: username || '未知', detail }).catch(() => {});
   }
   loginFailures.set(key, rec);
 };
@@ -190,7 +187,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     }
 
     if (!user) {
-      recordFailure(username, ip);
+      recordFailure(username, ip, pool);
       // A2: 记录登录失败审计日志（含尝试的账号名和IP，便于发现暴力破解）
       try {
         await createOperationLog(pool, {
@@ -418,6 +415,30 @@ router.post('/login', loginLimiter, async (req, res) => {
   } catch (error) {
     console.error('登录失败:', error);
     res.status(500).json({ success: false, message: '登录失败' });
+  }
+});
+
+// 退出登录：写入logout审计日志（等保整改 B1）
+// 受全局 requireAuth 保护；前端为 fire-and-forget，失败不影响本地登出。
+router.post('/auth/logout', async (req, res) => {
+  try {
+    const { pool } = req.app.locals;
+    const username = req.user?.name || req.user?.username || '';
+    const ip = req.ip || req.socket?.remoteAddress || '';
+    await createOperationLog(pool, {
+      userId: req.user?.id || null,
+      username: username || '未知',
+      action: 'logout',
+      module: 'auth',
+      targetId: null,
+      targetName: '',
+      detail: `用户退出登录，来源IP: ${ip}`,
+      ipAddress: ip
+    });
+    res.json({ success: true });
+  } catch (error) {
+    console.error('记录退出日志失败:', error.message);
+    res.json({ success: false, message: '记录退出日志失败' });
   }
 });
 

@@ -243,6 +243,12 @@ const handleCommand = (command: string) => {
 }
 
 const handleLogout = () => {
+  // 0) 退出审计（等保整改 B1）：趁 token 还在，fire-and-forget 通知后端写日志。
+  //    失败不影响本地登出，不阻塞主流程。
+  try {
+    const t = localStorage.getItem('token') || ''
+    fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, keepalive: true }).catch(() => {})
+  } catch (e) { /* ignore */ }
   // 1) 核心动作：先断开 Socket、清理登录态、跳转登录页。
   //    这些步骤绝不能被后续的通知清理中断，否则会卡在"已登录"状态。
   disconnectSocket()

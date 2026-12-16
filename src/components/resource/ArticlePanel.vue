@@ -399,7 +399,8 @@ const saveArticle = async () => {
       resourceCategoryId: articleForm.value.resourceCategoryId,
       author: articleForm.value.author,
       summary: articleForm.value.summary,
-      content: articleForm.value.content,
+      // 等保整改 B4：富文本入库前清洗，展示层仍保留 DOMPurify 兜底（双保险）
+      content: DOMPurify.sanitize(articleForm.value.content || '', { USE_PROFILES: { html: true } }),
       tags: tagsStr,
       files: allFiles,
       sort: 0,
