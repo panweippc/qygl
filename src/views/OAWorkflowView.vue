@@ -95,7 +95,6 @@
                 :subTab="defaultSubTab"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
-                @distribute="openDistributeDialog"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
               />
@@ -116,7 +115,6 @@
                 :subTab="defaultSubTab"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
-                @distribute="openDistributeDialog"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
               />
@@ -137,7 +135,6 @@
                 :subTab="defaultSubTab"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
-                @distribute="openDistributeDialog"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
               />
@@ -158,7 +155,6 @@
                 :subTab="defaultSubTab"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
-                @distribute="openDistributeDialog"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
               />
@@ -179,7 +175,6 @@
                 :subTab="defaultSubTab"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
-                @distribute="openDistributeDialog"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
               />
@@ -212,7 +207,7 @@
                   <span class="title-text">下发申请管理</span>
                 </div>
                 <div class="header-actions">
-                  <el-checkbox v-model="distributedShowUnreadOnly" class="unreadonly-check">仅看未读</el-checkbox>
+                  <el-checkbox v-model="distributedShowUnreadOnly" class="unreadonly-check">仅看待处理</el-checkbox>
                   <el-button v-if="isCurrentUserZhang" type="danger" @click="exportDistributedData" class="export-btn-small">
                     导出
                   </el-button>
@@ -262,10 +257,10 @@
                     <el-table-column prop="applicant" label="原申请人" width="120"></el-table-column>
                     <el-table-column prop="distributedBy" label="下发人" width="120"></el-table-column>
                     <el-table-column prop="distributeDate" label="下发时间" width="150"></el-table-column>
-                    <el-table-column label="已读状态" width="100">
+                    <el-table-column label="处理状态" width="100">
                       <template #default="{ row }">
-                        <span :class="row.read === 1 ? 'read-status read' : 'read-status unread'">
-                          {{ row.read === 1 ? '已读' : '未读' }}
+                        <span :class="row.status === '已处理' ? 'read-status read' : 'read-status unread'">
+                          {{ row.status === '已处理' ? '已处理' : '待处理' }}
                         </span>
                       </template>
                     </el-table-column>
@@ -278,13 +273,13 @@
                       <template #default="{ row }">
                         <div class="action-group">
                           <el-button
-                            v-if="row.read === 0"
+                            v-if="row.status !== '已处理'"
                             size="small"
                             type="primary"
                             @click="toggleDistributedRead(row)"
                             class="action-btn-small"
                           >
-                            标为已读
+                            标为已处理
                           </el-button>
                           <el-tag
                             v-else
@@ -293,7 +288,7 @@
                             effect="plain"
                             class="read-tag"
                           >
-                            已读
+                            已处理
                           </el-tag>
                           <el-button
                             size="small"
@@ -343,7 +338,7 @@
                     <el-table-column type="expand" width="46">
                       <template #default="{ row }">
                         <div class="group-expand">
-                          <div class="group-expand-hint">逐人明细：每条下发记录的编号与已读状态</div>
+                          <div class="group-expand-hint">逐人明细：每条下发记录的编号与处理状态</div>
                           <el-table
                             :data="row.records"
                             size="small"
@@ -357,10 +352,10 @@
                             </el-table-column>
                             <el-table-column prop="targetUser" label="接收人" width="140"></el-table-column>
                             <el-table-column prop="distributeDate" label="下发时间" width="170"></el-table-column>
-                            <el-table-column label="已读状态" width="120">
+                            <el-table-column label="处理状态" width="120">
                               <template #default="{ row: sub }">
-                                <span :class="sub.read === 1 ? 'read-status read' : 'read-status unread'">
-                                  {{ sub.read === 1 ? '已读' : '未读' }}
+                                <span :class="sub.status === '已处理' ? 'read-status read' : 'read-status unread'">
+                                  {{ sub.status === '已处理' ? '已处理' : '待处理' }}
                                 </span>
                               </template>
                             </el-table-column>
@@ -403,7 +398,7 @@
                         <span v-if="!row.sameTime" class="time-suffix">起</span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="已读进度" width="140">
+                    <el-table-column label="处理进度" width="140">
                       <template #default="{ row }">
                         <span class="read-status" :class="groupReadInfo(row).cls">{{ groupReadInfo(row).text }}</span>
                       </template>
@@ -726,54 +721,6 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="distributeDialogVisible" title="申请下发" width="500px" class="custom-dialog" :modal="false">
-      <div class="distribute-content" v-if="currentDistributeItem">
-        <div class="distribute-info">
-          <p><strong>申请编号：</strong>#{{ displayApplicationCode(currentDistributeItem, currentDistributeType) }}</p>
-          <p><strong>申请类型：</strong>
-            <span v-if="currentDistributeType === 'leave'">请假申请</span>
-            <span v-else-if="currentDistributeType === 'reimbursement'">报销申请</span>
-            <span v-else-if="currentDistributeType === 'meeting'">会议申请</span>
-            <span v-else-if="currentDistributeType === 'project'">协同申请</span>
-            <span v-else-if="currentDistributeType === 'businessTrip'">出差申请</span>
-            <span v-else-if="currentDistributeType === 'entertainment'">招待申请</span>
-          </p>
-          <p><strong>申请人：</strong>{{ extractRealName(currentDistributeItem.applicant || currentDistributeItem.organizer) }}</p>
-        </div>
-        <el-form label-width="100px" class="distribute-form">
-        <el-form-item label="下发对象">
-          <el-select
-              v-model="distributeTarget"
-              placeholder="请选择下发对象"
-              style="width: 100%"
-              filterable
-              multiple
-              collapse-tags
-              collapse-tags-tooltip
-              :max-collapse-tags="3"
-            >
-              <el-option
-                v-for="emp in distributeTargetEmployees"
-                :key="emp.id"
-                :label="extractRealName(emp.name) + ' (' + emp.department + ')'"
-                :value="extractRealName(emp.name)"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="下发说明">
-            <el-input v-model="distributeComment" type="textarea" :rows="3" placeholder="请输入下发说明（可选）" />
-          </el-form-item>
-        </el-form>
-      </div>
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="distributeDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="handleDistribute">确认下发</el-button>
-        </span>
-      </template>
-    </el-dialog>
-
-
     <footer class="footer">
       <div class="footer-content">
         <p>© 2026 企业管理系统 | 审批中心</p>
@@ -941,18 +888,6 @@ const isBusinessCenterManager = computed(() => {
 
 const canDistribute = computed(() => isAdminComputed.value || isCurrentUserGM.value || isBusinessCenterManager.value)
 
-const distributeTargetEmployees = computed(() => {
-  // 当前下发申请单的申请人本人不出现在候选列表，避免审批人误选下发回申请人
-  const applicantName = currentDistributeItem.value
-    ? extractRealName(currentDistributeItem.value.applicant || currentDistributeItem.value.organizer || '')
-    : ''
-  return allEmployees.value.filter((emp: any) => {
-    const pos = emp.position || ''
-    const name = extractRealName(emp.name)
-    return !pos.includes('总经理') && !name.includes('李智鑫') && name !== applicantName
-  })
-})
-
 const approvalStats = ref([
   { key: 'pending', label: '待审批', value: 0, gradient: 'linear-gradient(135deg, #FF9800, #FFC107)', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z' },
   { key: 'approved', label: '已批准', value: 0, gradient: 'linear-gradient(135deg, #4CAF50, #8BC34A)', icon: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z' },
@@ -992,7 +927,7 @@ function isUnprocessedStatus(status) {
 const receivedCountByType = (type: string) =>
   (isAdminComputed.value || isCurrentUserZhang.value) ? 0 : distributedRecords.value.filter(r => r.applicationType === type).length
 const receivedUnreadByType = (type: string) =>
-  (isAdminComputed.value || isCurrentUserZhang.value) ? 0 : distributedRecords.value.filter(r => r.applicationType === type && r.read !== 1).length
+  (isAdminComputed.value || isCurrentUserZhang.value) ? 0 : distributedRecords.value.filter(r => r.applicationType === type && r.status !== '已处理').length
 
 const pendingLeaveCount = computed(() => {
   const records = isAdminComputed.value ? allLeaveRecords.value : leaveRecords.value
@@ -1019,8 +954,8 @@ const pendingEntertainmentCount = computed(() => {
   return records.filter(r => isUnprocessedStatus(r.status)).length + receivedUnreadByType('entertainment')
 })
 const totalEntertainmentCount = computed(() => (isAdminComputed.value ? allEntertainmentRecords.value : entertainmentRecords.value).length + receivedCountByType('entertainment'))
-// 未读口径统一为 read 字段（处理状态已废弃，避免两套数字对不上）
-const pendingDistributedCount = computed(() => distributedRecords.value.filter(r => r.read !== 1).length)
+// 处理口径统一为 status 字段：接收人点「标为已处理」后后端联动置 status='已处理'，数字随之减少
+const pendingDistributedCount = computed(() => distributedRecords.value.filter(r => r.status !== '已处理').length)
 const totalDistributedCount = computed(() => distributedRecords.value.length)
 
 const pendingMeetingCount = computed(() => {
@@ -1040,13 +975,13 @@ const distributedActiveSubTab = ref('all')
 // 下发编号：前端按自增 id 派生 XF + 4 位补零（如 XF0008），与请假 Q0001 视觉统一，不改数据库
 const formatDistributeCode = (id: any) => `XF${String(id ?? '').padStart(4, '0')}`
 
-// 下发管理是张海琼独有的入口：展示「她收到的」所有下发，按申请类型分子页签（打印/导出/标已读均在此）
+// 下发管理是张海琼独有的入口：展示「她收到的」所有下发，按申请类型分子页签（打印/导出/标已处理均在此）
 const distributedManageRecords = computed(() => distributedRecords.value)
 
-// 仅看未读开关：开启后表格只显示未读的下发记录
+// 仅看待处理开关：开启后表格只显示尚未处理（status !== '已处理'）的下发记录
 const distributedShowUnreadOnly = ref(false)
 
-// 子页签计数与主页签口径一致：有未读 → 红色显示未读数；无未读 → 灰色显示总数
+// 子页签计数与主页签口径一致：有待处理 → 红色显示待处理数；无 → 灰色显示总数
 const distributedSubTabs = computed(() => {
   const src = distributedManageRecords.value
   const counts: Record<string, number> = {}
@@ -1054,7 +989,7 @@ const distributedSubTabs = computed(() => {
   let unreadAll = 0
   src.forEach(r => {
     counts[r.applicationType] = (counts[r.applicationType] || 0) + 1
-    if (r.read !== 1) {
+    if (r.status !== '已处理') {
       unread[r.applicationType] = (unread[r.applicationType] || 0) + 1
       unreadAll++
     }
@@ -1074,7 +1009,7 @@ const distributedSubTabs = computed(() => {
 
 const filteredDistributedRecords = computed(() => {
   let src = distributedManageRecords.value
-  if (distributedShowUnreadOnly.value) src = src.filter(r => r.read !== 1)
+  if (distributedShowUnreadOnly.value) src = src.filter(r => r.status !== '已处理')
   if (distributedActiveSubTab.value === 'all') return src
   return src.filter(r => r.applicationType === distributedActiveSubTab.value)
 })
@@ -1143,7 +1078,7 @@ const myDistributedGroups = computed<MyDistributedGroup[]>(() => {
       g.sameTime = false
       if (r.distributeDate < g.distributeDate) g.distributeDate = r.distributeDate
     }
-    if (r.read === 1) g.readCount++
+    if (r.status === '已处理') g.readCount++
     if ((r.id || 0) > g.maxId) g.maxId = r.id
   })
   return Array.from(map.values())
@@ -1155,18 +1090,18 @@ const myDistributedGroups = computed<MyDistributedGroup[]>(() => {
 const groupReceivers = (g: MyDistributedGroup) =>
   Array.from(new Set(g.records.map((r: any) => r.targetUser).filter(Boolean)))
 
-// 已读进度：单人保持"已读/未读"，多人显示"全部未读/部分已读/全部已读 X/N"
+// 处理进度：单人保持"已处理/待处理"，多人显示"全部待处理/部分已处理/全部已处理 X/N"
 const groupReadInfo = (g: MyDistributedGroup) => {
   const total = g.records.length
   const read = g.readCount
-  if (total <= 1) return read === 1 ? { text: '已读', cls: 'read' } : { text: '未读', cls: 'unread' }
-  if (read === total) return { text: `全部已读 ${read}/${total}`, cls: 'read' }
-  if (read > 0) return { text: `部分已读 ${read}/${total}`, cls: 'partial' }
-  return { text: `全部未读 0/${total}`, cls: 'unread' }
+  if (total <= 1) return read === 1 ? { text: '已处理', cls: 'read' } : { text: '待处理', cls: 'unread' }
+  if (read === total) return { text: `全部已处理 ${read}/${total}`, cls: 'read' }
+  if (read > 0) return { text: `部分已处理 ${read}/${total}`, cls: 'partial' }
+  return { text: `全部待处理 0/${total}`, cls: 'unread' }
 }
 
 const exportDistributedData = () => {
-  const headers = ['下发编号', '申请类型', '原申请编号', '原申请人', '下发人', '下发时间', '已读状态', '申请详情', '处理说明']
+  const headers = ['下发编号', '申请类型', '原申请编号', '原申请人', '下发人', '下发时间', '处理状态', '申请详情', '处理说明']
   const fields = ['distributeCode', 'applicationType', 'applicationId', 'applicant', 'distributedBy', 'distributeDate', 'readText', 'detailText', 'processComment']
   const filename = '下发管理'
   const data = (filteredDistributedRecords.value.length > 0 ? filteredDistributedRecords.value : distributedRecords.value)
@@ -1174,7 +1109,7 @@ const exportDistributedData = () => {
       ...r,
       distributeCode: formatDistributeCode(r.id),
       detailText: getDistributedDetail(r),
-      readText: r.read === 1 ? '已读' : '未读',
+      readText: r.status === '已处理' ? '已处理' : '待处理',
       // 导出时把英文类型转换为中文标签，与表格保持一致
       applicationType: getApplicationTypeLabel(r.applicationType)
     }))
@@ -1514,6 +1449,7 @@ const ACTION_LABEL: Record<string, string> = {
   withdraw: '撤回',
   resubmit: '重新提交',
   ack: '已知晓',
+  process: '处理',
   opinion: '提交意见',
   auto_close: '自动关闭',
   reopen: '重开协同',
@@ -1559,6 +1495,7 @@ const lifecycleTimeline = computed(() => {
     else if (action === 'withdraw') desc = '申请人撤回该申请'
     else if (action === 'resubmit') desc = '撤回/退回后重新提交，重新进入审批'
     else if (action === 'ack') desc = '协同对象已知晓'
+    else if (action === 'process') desc = log.comment || '被下发人已确认处理该下发任务'
     else if (action === 'opinion') desc = log.comment ? `意见：${log.comment}` : '提交了意见'
     else if (action === 'auto_close') desc = '全部协同对象已响应，协同自动结束'
     else if (action === 'reopen') desc = log.comment || '协同被重新打开'
@@ -1733,103 +1670,18 @@ const formatReturnTime = (t: string) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
 
-const distributeDialogVisible = ref(false)
-const currentDistributeItem = ref<any>(null)
-const currentDistributeType = ref('')
-const distributeTarget = ref<string[]>([])
-const distributeComment = ref('')
-
-const openDistributeDialog = (row: any, type: string) => {
-  currentDistributeItem.value = row
-  currentDistributeType.value = type
-  distributeTarget.value = []
-  distributeComment.value = ''
-  distributeDialogVisible.value = true
-}
-
-const handleDistribute = async () => {
-  if (!distributeTarget.value || distributeTarget.value.length === 0) {
-    ElMessage.warning('请选择下发对象')
-    return
-  }
-  try {
-    const uniqueTargets = [...new Set(distributeTarget.value)]
-
-    // 过滤掉已下发过的对象（需同时匹配类型，避免不同业务表 id 撞车误判）
-    const alreadyDistributed = allDistributedRecords.value
-      .filter(r => r.applicationId === currentDistributeItem.value.id && r.applicationType === currentDistributeType.value)
-      .map(r => r.targetUser)
-    // 兜底：即便前端误选了申请人本人，也在此剔除（后端接口同样会拒绝）
-    const validTargets = uniqueTargets.filter(t => !alreadyDistributed.includes(t) && t !== applicantName)
-
-    if (validTargets.length === 0) {
-      ElMessage.warning('所选对象均已收到过该下发，不能重复下发')
-      return
-    }
-    if (validTargets.length < uniqueTargets.length) {
-      const skipped = uniqueTargets.filter(t => !validTargets.includes(t))
-      ElMessage.warning(`${skipped.join('、')} 已收到过该下发，已自动跳过`)
-    }
-
-    const item = currentDistributeItem.value
-    const type = currentDistributeType.value
-    const applicantName = extractRealName(item.applicant || item.organizer || '')
-    let detailObj: any = {}
-    if (type === 'meeting') {
-      detailObj = { title: item.title, meetingDate: item.meetingDate, meetingTime: item.meetingTime, location: item.location, participants: item.participants, agenda: item.agenda }
-    } else if (type === 'leave') {
-      detailObj = { leaveType: item.leaveType, days: item.days, halfDayPeriod: item.halfDayPeriod, startDate: item.startDate, endDate: item.endDate, reason: item.reason, result: item.result, comment: item.comment, approver: extractRealName(item.approver || '') }
-    } else if (type === 'entertainment') {
-      detailObj = { guestName: item.guestName, guestUnit: item.guestUnit, location: item.location, guestCount: item.guestCount, expenseType: item.expenseType, expenseAmount: item.expenseAmount }
-    }
-    const manualAttachments = parseAttachments(item.attachments)
-    if (manualAttachments.length > 0) {
-      detailObj.attachments = manualAttachments
-    }
-    const results = []
-    for (const target of validTargets) {
-      const distributeData = {
-        applicationId: item.id,
-        applicationType: type,
-        applicant: extractRealName(item.applicant || item.organizer || ''),
-        distributedBy: extractRealName(currentUsername.value),
-        targetUser: target,
-        comment: distributeComment.value || '',
-        status: '待处理',
-        approver: extractRealName(item.approver || ''),
-        detail: JSON.stringify(detailObj)
-      }
-      const response = await addDistributedRecord(distributeData)
-      results.push(response)
-    }
-    const allSuccess = results.every(r => r.success)
-    if (allSuccess) {
-      ElMessage.success(`已成功下发给 ${validTargets.join('、')}`)
-      distributeDialogVisible.value = false
-      if (canDistribute.value) {
-        await loadAllDistributedRecords()
-      }
-      await refreshAllData()
-    } else {
-      ElMessage.error('部分下发失败，请检查')
-    }
-  } catch (error: any) {
-    console.error('下发失败:', error)
-    ElMessage.error('下发失败: ' + (error.message || '未知错误'))
-  }
-}
-
 const toggleDistributedRead = async (row: any) => {
   try {
     const response = await markDistributedRead(row.id, 1)
     if (response.success) {
       row.read = 1
-      ElMessage.success('已标记为已读')
+      row.status = '已处理'
+      ElMessage.success('已标记为已处理')
     } else {
       ElMessage.error(response.message || '操作失败')
     }
   } catch (error) {
-    console.error('标记下发已读失败:', error)
+    console.error('标记下发已处理失败:', error)
     ElMessage.error('操作失败')
   }
 }
@@ -1932,10 +1784,10 @@ const viewGroupDistributedDetail = (g: MyDistributedGroup) => {
   const maxId = ids.length ? Math.max(...ids) : ''
   const receivers = groupReceivers(g)
   const readInfo = groupReadInfo(g)
-  const perLine = g.records.map((r: any) => `${formatDistributeCode(r.id)} ${r.targetUser} ${r.read === 1 ? '已读' : '未读'}`).join('；')
+  const perLine = g.records.map((r: any) => `${formatDistributeCode(r.id)} ${r.targetUser} ${r.status === '已处理' ? '已处理' : '待处理'}`).join('；')
   const extraRows = [
     { label: '接收人', value: `${receivers.join('、')}（共 ${receivers.length} 人）` },
-    { label: '已读进度', value: readInfo.text },
+    { label: '处理进度', value: readInfo.text },
     { label: '逐人明细', value: perLine },
   ]
   viewDistributedDetail({

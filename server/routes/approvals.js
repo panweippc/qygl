@@ -718,12 +718,12 @@ router.get('/home/approval-summary', async (req, res) => {
     }
 
     // 下发给我的待处理单据数（财务等接收方视角）
-    // 口径：按未读统计（read != 1）。点「已读」只改 read 不改 status，
-    // 若按 status='待处理' 统计会出现「全部已读后数字不减」的问题。
-    // 与前端 OAWorkflowView 的 pendingDistributedCount（read !== 1）保持一致。
+    // 口径：按处理状态统计（status <> '已处理'）。接收人点「标为已处理」后
+    // 后端联动把 status 置为「已处理」，数字随之减少。
+    // 与前端 OAWorkflowView 的 pendingDistributedCount（status !== '已处理'）保持一致。
     try {
       const [pendingDistributed] = await pool.execute(
-        'SELECT COUNT(*) as c FROM distributed_records WHERE targetUser = ? AND (`read` IS NULL OR `read` <> 1)',
+        "SELECT COUNT(*) as c FROM distributed_records WHERE targetUser = ? AND (status IS NULL OR status <> '已处理')",
         [userName]
       );
       counts.pendingDistributedTotal = pendingDistributed[0]?.c || 0;

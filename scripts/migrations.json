@@ -41,5 +41,6 @@
   "migrations/upload-chunk-sessions-v1.2.121.sql",
   "migrations/monthly-report-type-v1.2.126.sql",
   "migrations/upload-log-category-v1.2.127.sql",
-  "migrations/table-comments-legacy-v1.2.127.sql"
+  "migrations/table-comments-legacy-v1.2.127.sql",
+  "migrations/distributed-read-to-processed-v1.2.128.sql"
 ]

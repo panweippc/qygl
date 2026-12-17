@@ -264,6 +264,30 @@ router.put('/distributed-records/:id/read', async (req, res) => {
     if (isRecipient) readVal = 1;
     // read 为 MySQL 保留字，必须加反引号
     await pool.execute('UPDATE distributed_records SET `read` = ?, updatedAt = NOW() WHERE id = ?', [readVal, id]);
+    // 接收人确认已读即视为"已处理"：联动把处理状态从「待处理」改为「已处理」，
+    // 并写入审批生命周期日志（action=process），使下发闭环在时间线上可见。
+    // 与协同的 ack_status 完全独立，互不影响。
+    if (isRecipient && readVal === 1 && record.status !== '已处理') {
+      await pool.execute(
+        "UPDATE distributed_records SET status = '已处理', updatedAt = NOW() WHERE id = ?",
+        [id]
+      );
+      try {
+        await appendApprovalLog(pool, {
+          applicationType: record.applicationType,
+          applicationId: record.applicationId,
+          actor: me,
+          actorRole: '接收人',
+          action: 'process',
+          fromStatus: record.status || '',
+          toStatus: '已处理',
+          comment: `已读并确认处理下发任务（下发编号ID: ${id}）`,
+          targetUser: ''
+        });
+      } catch (e) {
+        console.error('下发处理生命周期日志写入失败:', e && e.message ? e.message : e);
+      }
+    }
     // 接收人标记为已读时：1) 同步把接收人自己的下发通知置为已读；2) 给下发人插一条"已读回执"通知
     if (isRecipient && readVal === 1) {
       try {
