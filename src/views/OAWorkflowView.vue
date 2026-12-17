@@ -1456,6 +1456,19 @@ const ACTION_LABEL: Record<string, string> = {
   add_collaborator: '追加协同对象'
 }
 
+// 业务时序权重：同一分钟内审批/下发/处理等动作写库时间常落在同一秒，
+// 单靠时间无法区分先后。按业务链路定序（提交→批准→退回/重提→下发→处理→闭环），
+// 权重越大表示业务上越晚发生，倒序展示时排得越靠上。
+const ACTION_ORDER: Record<string, number> = {
+  submit: 1,
+  approve: 2, reject: 2, forward: 2,
+  return: 3, withdraw: 3,
+  resubmit: 4, ack: 4, opinion: 4,
+  distribute: 5,
+  process: 6,
+  auto_close: 7, reopen: 7, add_collaborator: 7
+}
+
 // 拉取某条申请的完整生命周期（审批动作 + 下发），供详情页时间线展示
 const loadLifecycle = async (type: string, id: any) => {
   lifecycleLogs.value = []
@@ -1508,6 +1521,7 @@ const lifecycleTimeline = computed(() => {
       action,
       title: label,
       desc,
+      order: ACTION_ORDER[action] ?? 2,
       isDistribute: false
     })
   }
@@ -1522,11 +1536,18 @@ const lifecycleTimeline = computed(() => {
       action: 'distribute',
       title: '下发',
       desc: `下发给 ${target}${d.status ? `（${d.status}）` : ''}`,
+      order: ACTION_ORDER.distribute,
       isDistribute: true
     })
   }
-  // 按时间倒序：最新的在最上方，最早的在最下方（审批生命周期时间线规范）
-  nodes.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))
+  // 按时间倒序：最新的在最上方，最早的在最下方。
+  // 同一秒内（业务动作连续写库常见）按业务时序权重定序：提交<批准<下发<处理，
+  // 保证时间线呈现「批准在下发之前、下发在处理之前」，不会出现「批准排在下发上方」的倒挂。
+  nodes.sort((a, b) => {
+    const cmp = String(b.time || '').localeCompare(String(a.time || ''))
+    if (cmp !== 0) return cmp
+    return (b.order || 0) - (a.order || 0)
+  })
   return nodes
 })
 
