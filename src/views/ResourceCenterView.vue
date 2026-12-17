@@ -142,7 +142,7 @@
           </nav>
 
           <div class="rc-content">
-            <FilePanel v-if="activeSegment === 'files'" :all="scope === 'all'" :categoryId="scope === 'category' ? (selected.id as number) : null" :categoryName="selected.name" :managed="managedCats" />
+            <FilePanel v-if="activeSegment === 'files'" :all="scope === 'all'" :categoryId="scope === 'category' ? (selected.id as number) : null" :categoryName="selected.name" :managed="managedCats" @files-changed="loadCategories" />
             <ArticlePanel v-else-if="activeSegment === 'articles'" :all="scope === 'all'" :categoryId="scope === 'category' ? (selected.id as number) : null" :categoryName="selected.name" :managed="managedCats" />
             <ProjectPanel v-else-if="activeSegment === 'projects'" :all="scope === 'all'" :categoryId="scope === 'category' ? (selected.id as number) : null" :categoryName="selected.name" :managed="managedCats" />
             <div v-else class="rc-no-segment">当前账号无资料中心访问权限</div>

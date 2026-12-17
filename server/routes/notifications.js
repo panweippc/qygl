@@ -1,5 +1,5 @@
 import express from 'express';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 const router = express.Router();
 
 function escapeId(val) {
@@ -53,6 +53,7 @@ router.put('/notifications/:id/read', async (req, res) => {
   const { id } = req.params;
   const username = getOperator(req);
   try {
+    const __auditBefore = await getRecordBefore(pool, 'notifications', id);
     await pool.execute('UPDATE notifications SET isRead = 1 WHERE id = ?', [id]);
     await createOperationLog(pool, {
       username,
@@ -61,6 +62,8 @@ router.put('/notifications/:id/read', async (req, res) => {
       targetId: id,
       targetName: `通知ID: ${id}`,
       detail: `标记通知已读 ID: ${id}`,
+      beforeValue: __auditBefore,
+      afterValue: { 已读状态: '已读' },
       ipAddress: req.ip
     });
     res.success(null, '已标记为已读');
@@ -86,6 +89,8 @@ router.put('/notifications/read-all', async (req, res) => {
       targetId: userId,
       targetName: `用户ID: ${userId}`,
       detail: '全部标记为已读',
+      beforeValue: null,
+      afterValue: { 已读状态: '全部已读' },
       ipAddress: req.ip
     });
     res.success(null, '全部标记为已读');
@@ -101,6 +106,7 @@ router.delete('/notifications/:id', async (req, res) => {
   const { id } = req.params;
   const username = getOperator(req);
   try {
+    const __auditBefore = await getRecordBefore(pool, 'notifications', id);
     await pool.execute('DELETE FROM notifications WHERE id = ?', [id]);
     await createOperationLog(pool, {
       username,
@@ -109,6 +115,8 @@ router.delete('/notifications/:id', async (req, res) => {
       targetId: id,
       targetName: `通知ID: ${id}`,
       detail: `删除通知 ID: ${id}`,
+      beforeValue: __auditBefore,
+      afterValue: null,
       ipAddress: req.ip
     });
     res.success(null, '通知已删除');

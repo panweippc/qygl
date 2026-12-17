@@ -64,6 +64,8 @@ function inferTypeFromText(item) {
 }
 
 function resolveJumpRoute(item) {
+  // 年中/年终总结提醒：直接跳月报填报页，优先于文本推断，避免含"项目"等字样被误判
+  if (item?.relatedType === 'monthly-report') return '/monthly-report'
   const t = item?.applicationType || inferTypeFromText(item)
   if (item?.type === 'distributed_read' && item?.relatedType && item?.relatedId) {
     return '/oa-office?tab=distributedByMe&expandKey=' + item.relatedType + '-' + item.relatedId

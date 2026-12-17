@@ -112,6 +112,7 @@ router.post('/visit-records', async (req, res) => {
       action: 'create',
       module: 'visit',
       targetName: `拜访记录"${customerName}"`,
+      afterValue: { 客户名称: customerName, 地址: address || '', 拜访日期: visitDate, 拜访人: visitPerson, 拜访内容: visitContent, 下一步计划: nextPlan || null, 拜访编号: visitNo },
     });
     res.json({ success: true, message: '拜访记录添加成功' });
   } catch (error) {
@@ -192,6 +193,8 @@ router.delete('/visit-records/:id', async (req, res) => {
       module: 'visit',
       targetName: `拜访记录"${name}"`,
       targetId: parseInt(id),
+      beforeValue: { 客户名称: rows[0]?.customerName ?? null, 拜访内容: rows[0]?.visitContent ?? null, 下一步计划: rows[0]?.nextPlan ?? null },
+      afterValue: null,
     });
     res.json({ success: true, message: '拜访记录删除成功' });
   } catch (error) {

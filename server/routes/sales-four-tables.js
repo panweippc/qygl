@@ -5,7 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { createHash } from 'crypto';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
 import { ensureCustomerColumns, archiveCustomerById, LIFECYCLE } from './customers.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
@@ -1598,7 +1598,7 @@ router.post('/sales-four-tables/:type', requireSalesWriter, async (req, res) => 
       }
     }
 
-    createOperationLog(pool, { username: getOperator(req), action: 'create', module: 'sales-four-tables', targetId: recordId, targetName: `${type} 数据`, detail: `创建${type}记录` });
+    createOperationLog(pool, { username: getOperator(req), action: 'create', module: 'sales-four-tables', targetId: recordId, targetName: `${type} 数据`, detail: `创建${type}记录`, afterValue: { 客户名称: body.customer_name ?? null, 表类型: type, 归属类型: destType, 记录ID: recordId } });
     res.json({ success: true, message: '创建成功', data: { id: recordId, destType, sync } });
   } catch (error) {
     console.error('创建销售数据失败:', error);
@@ -1692,7 +1692,7 @@ router.put('/sales-four-tables/:type/:id', requireSalesWriter, async (req, res) 
       // 软删除原表记录
       await pool.execute(`UPDATE ${table} SET is_deleted = 1 WHERE id = ?`, [id]);
 
-      createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-four-tables', targetId: recordId, targetName: `${type} 数据`, detail: `更新${type}记录并迁移到${destType}(原id=${id})` });
+      createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-four-tables', targetId: recordId, targetName: `${type} 数据`, detail: `更新${type}记录并迁移到${destType}(原id=${id})`, beforeValue: { 客户名称: check[0].customer_name ?? null, 负责人: check[0].owner ?? null, 表类型: type }, afterValue: { 客户名称: body.customer_name ?? null, 负责人: body.owner ?? null, 表类型: destType, 记录ID: recordId } });
       return res.json({ success: true, message: '更新成功', data: { id: recordId, destType, sync } });
     }
 
@@ -1738,7 +1738,7 @@ router.put('/sales-four-tables/:type/:id', requireSalesWriter, async (req, res) 
       }
     }
 
-    createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-four-tables', targetId: id, targetName: `${type} 数据`, detail: `更新${type}记录(id=${id})` });
+    createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-four-tables', targetId: id, targetName: `${type} 数据`, detail: `更新${type}记录(id=${id})`, beforeValue: { 客户名称: check[0].customer_name ?? null, 负责人: check[0].owner ?? null, 表类型: type }, afterValue: { 客户名称: body.customer_name ?? null, 负责人: body.owner ?? null, 表类型: type } });
     res.json({ success: true, message: '更新成功', data: { id: parseInt(id), destType, sync } });
   } catch (error) {
     console.error('更新销售数据失败:', error);
@@ -1758,6 +1758,7 @@ router.delete('/sales-four-tables/:type/:id', requireSalesWriter, async (req, re
     // 回收站登记：删前抓主记录整行 + 项目子表整组（子表随后会被物理删除）
     const recycleModule = { intention: 'sales-intention', key: 'sales-key', deal: 'sales-deal', project: 'sales-project' }[type];
     const snap = await captureSnapshot(pool, resolveModule(recycleModule), id);
+    const __auditBefore = await getRecordBefore(pool, table, id);
     await pool.execute(`UPDATE ${table} SET is_deleted = 1 WHERE id = ?`, [id]);
     if (type === 'project') {
       await pool.execute('DELETE FROM sales_project_key_persons WHERE analysis_id = ?', [id]);
@@ -1765,7 +1766,7 @@ router.delete('/sales-four-tables/:type/:id', requireSalesWriter, async (req, re
       await pool.execute('DELETE FROM sales_project_visit_records WHERE analysis_id = ?', [id]);
     }
     await recordDeletion(pool, req, { module: recycleModule, recordId: id, snapshot: snap });
-    createOperationLog(pool, { username: getOperator(req), action: 'soft_delete', module: 'sales-four-tables', targetId: id, targetName: `${type} 数据`, detail: `软删除${type}记录(id=${id})` });
+    createOperationLog(pool, { username: getOperator(req), action: 'soft_delete', module: 'sales-four-tables', targetId: id, targetName: `${type} 数据`, detail: `软删除${type}记录(id=${id})`, beforeValue: __auditBefore, afterValue: null });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除销售数据失败:', error);
@@ -1917,7 +1918,9 @@ router.post('/sales-four-tables/deal/:id/convert-to-project', requireSalesWriter
     try {
       await createOperationLog(pool, {
         username: getOperator(req), action: 'convert', module: 'sales-four-tables',
-        targetId: closingProjectId, targetName: `成交用户转正: ${deal.customer_name || ''} → 成交项目"${String(name).trim()}"`
+        targetId: closingProjectId, targetName: `成交用户转正: ${deal.customer_name || ''} → 成交项目"${String(name).trim()}"`,
+        beforeValue: { 客户名称: deal.customer_name ?? null, 负责人: deal.owner ?? null, 成交用户ID: id },
+        afterValue: { 项目名称: String(name).trim(), 项目ID: closingProjectId, 客户ID: finalCustomerId ?? null }
       });
     } catch (e) { /* 操作日志失败不影响主流程 */ }
     res.json({ success: true, message: '已转为成交项目', data: { closingProjectId } });
@@ -1959,7 +1962,7 @@ router.post('/sales-four-tables/deal/:id/sub-records', requireSalesWriter, async
     const vals = conf.fields.map((f) => req.body[f] ?? '');
     const sql = `INSERT INTO ${conf.table} (${conf.fields.join(', ')}, deal_id, created_at) VALUES (${conf.fields.map(() => '?').join(', ')}, ?, NOW())`;
     const [r] = await pool.execute(sql, [...vals, id]);
-    createOperationLog(pool, { username: getOperator(req), action: 'create', module: 'sales-deal-sub', targetId: r.insertId, targetName: conf.label, detail: `新增${conf.label}(deal=${id})` });
+    createOperationLog(pool, { username: getOperator(req), action: 'create', module: 'sales-deal-sub', targetId: r.insertId, targetName: conf.label, detail: `新增${conf.label}(deal=${id})`, afterValue: { 记录ID: r.insertId, 成交ID: id, 明细: conf.fields.map((f) => `${f}=${req.body[f] ?? ''}`).join('; ') } });
     res.json({ success: true, message: '已添加', data: { id: r.insertId } });
   } catch (error) {
     console.error('新增子记录失败:', error);
@@ -1978,8 +1981,9 @@ router.put('/sales-four-tables/deal/:id/sub-records/:rid', requireSalesWriter, a
     await ensureSchema(pool);
     const sets = conf.fields.map((f) => `${f} = ?`).join(', ');
     const vals = conf.fields.map((f) => req.body[f] ?? '');
+    const __auditBefore = await getRecordBefore(pool, conf.table, rid);
     await pool.execute(`UPDATE ${conf.table} SET ${sets} WHERE id = ? AND deal_id = ?`, [...vals, rid, id]);
-    createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-deal-sub', targetId: parseInt(rid), targetName: conf.label, detail: `更新${conf.label}(deal=${id})` });
+    createOperationLog(pool, { username: getOperator(req), action: 'update', module: 'sales-deal-sub', targetId: parseInt(rid), targetName: conf.label, detail: `更新${conf.label}(deal=${id})`, beforeValue: __auditBefore, afterValue: { 记录ID: parseInt(rid), 成交ID: id, 明细: conf.fields.map((f) => `${f}=${req.body[f] ?? ''}`).join('; ') } });
     res.json({ success: true, message: '已更新' });
   } catch (error) {
     console.error('更新子记录失败:', error);
@@ -2000,12 +2004,13 @@ router.delete('/sales-four-tables/deal/:id/sub-records/:rid', requireSalesWriter
       table: conf.table, label: conf.label, title: 'id', mode: 'reinsert', soft: false, children: []
     });
     const snap = await captureSnapshot(pool, subMeta, rid);
+    const __auditBefore = await getRecordBefore(pool, conf.table, rid);
     await pool.execute(`DELETE FROM ${conf.table} WHERE id = ? AND deal_id = ?`, [rid, id]);
     await recordDeletion(pool, req, {
       module: 'sales-deal-sub', recordId: rid, snapshot: snap,
       overrides: { table: conf.table, label: conf.label, title: 'id', mode: 'reinsert', soft: false, children: [] }
     });
-    createOperationLog(pool, { username: getOperator(req), action: 'delete', module: 'sales-deal-sub', targetId: parseInt(rid), targetName: conf.label, detail: `删除${conf.label}(deal=${id})` });
+    createOperationLog(pool, { username: getOperator(req), action: 'delete', module: 'sales-deal-sub', targetId: parseInt(rid), targetName: conf.label, detail: `删除${conf.label}(deal=${id})`, beforeValue: __auditBefore, afterValue: null });
     res.json({ success: true, message: '已删除' });
   } catch (error) {
     console.error('删除子记录失败:', error);

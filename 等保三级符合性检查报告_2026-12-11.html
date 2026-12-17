@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>qygl 智慧办公平台等保三级符合性检查报告</title>
+<style>
+  :root { --bg:#f6f8fb; --card:#ffffff; --text:#1f2937; --muted:#6b7280; --line:#e5e7eb; --ok:#0f766e; --part:#b45309; --no:#b91c1c; --na:#4b5563; --blue:#1d4ed8; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei",system-ui,-apple-system,Segoe UI,sans-serif; font-size:14px; line-height:1.65; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 28px 60px; }
+  h1 { font-size:28px; margin:0 0 8px; color:#111827; }
+  h2 { font-size:20px; margin:32px 0 12px; padding-left:10px; border-left:4px solid var(--blue); }
+  h3 { font-size:16px; margin:22px 0 8px; }
+  .meta { color:var(--muted); margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:16px 0; box-shadow:0 1px 2px rgba(0,0,0,.03); }
+  .verdict { border-left:6px solid var(--no); }
+  .verdict strong { font-size:18px; color:var(--no); }
+  .grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:14px 0; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .stat b { display:block; font-size:24px; }
+  .ok { color:var(--ok); } .part { color:var(--part); } .no { color:var(--no); } .na { color:var(--na); }
+  table { width:100%; border-collapse:collapse; background:#fff; font-size:13px; }
+  th,td { border:1px solid var(--line); padding:9px 10px; vertical-align:top; }
+  th { background:#f3f4f6; color:#374151; text-align:left; white-space:nowrap; }
+  td:first-child { width:20%; font-weight:600; }
+  td:nth-child(2) { width:12%; text-align:center; white-space:nowrap; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .tag.ok { background:#ecfdf5; color:var(--ok); } .tag.part { background:#fffbeb; color:var(--part); } .tag.no { background:#fef2f2; color:var(--no); } .tag.na { background:#f3f4f6; color:var(--na); }
+  .prio { font-weight:700; }
+  .p0 { color:var(--no); } .p1 { color:var(--part); } .p2 { color:var(--blue); }
+  ul { margin:6px 0 0 20px; padding:0; }
+  code { background:#f3f4f6; border:1px solid var(--e5e7eb); border-radius:4px; padding:1px 4px; font-family:Consolas,Monaco,monospace; font-size:12px; word-break:break-all; }
+  .note { color:var(--muted); font-size:12px; }
+  @media print { body { background:#fff; } .wrap { max-width:none; padding:0; } .card { box-shadow:none; break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>qygl 智慧办公平台等保三级符合性检查报告</h1>
+  <div class="meta">检查日期：2026-12-11　检查范围：仓库 <code>E:\AI\qy</code> 的代码、配置、脚本、文档　说明：未登录生产主机做现场核验，未读取或输出任何口令、密钥具体值。</div>
+
+  <div class="card verdict">
+    <strong>总体结论：当前不能认定为已满足等保三级要求。</strong>
+    <div>技术底座已有较多安全实现：密码哈希、验证码、登录失败锁定、登录令牌 会话撤销、基于角色的访问控制、接口鉴权、操作日志、上传白名单、自动备份脚本、Jenkins 自动部署等。</div>
+    <div>但存在多项阻断性缺口：生产站点仍为明文 超文本传输协议、无真正多因素认证、审计防篡改与集中审计缺失、备份加密/异地配置未实际生效、默认口令和硬编码弱口令残留、Windows 服务最小权限不足、无 网页应用防火墙/防病毒/漏扫/渗透测试/等保测评证据、管理层制度和应急演练材料基本缺失。</div>
+    <div class="note">本结论是代码与配置层面的自查，不等同于测评机构出具的正式等级测评结论。</div>
+  </div>
+
+  <div class="grid">
+    <div class="stat"><b class="ok">8</b><span>技术项满足</span></div>
+    <div class="stat"><b class="part">24</b><span>部分满足</span></div>
+    <div class="stat"><b class="no">34</b><span>未满足或未发现</span></div>
+    <div class="stat"><b class="na">8</b><span>无法从代码确认</span></div>
+  </div>
+
+  <h2>一、明确满足的技术项</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>控制项</th><th>判定</th><th>证据与说明</th></tr></thead>
+      <tbody>
+        <tr><td>身份鉴别：密码存储</td><td><span class="tag ok">满足</span></td><td><code>server/utils/security.js</code> 使用 bcryptjs 加盐哈希；登录时对存量明文口令自动升级。短板是仍有部分旧初始化路径写入弱口令，见不满足项。</td></tr>
+        <tr><td>身份鉴别：暴力破解防护</td><td><span class="tag ok">满足</span></td><td><code>server/routes/auth.js</code> 有 SVG 验证码、一次性验证码 token、失败 5 次锁定 15 分钟、登录 IP 限流；<code>user-profile.js</code> 有改密限流。</td></tr>
+        <tr><td>访问控制：基于角色的访问控制 与接口鉴权</td><td><span class="tag ok">满足</span></td><td>角色、菜单、按钮权限表齐全；<code>server.js</code> 全局 <code>/api</code> 鉴权；<code>requireRole</code>、<code>requireOwnerOrRole</code>、管理员白名单、创建人校验均存在。</td></tr>
+        <tr><td>令牌撤销与互踢</td><td><span class="tag ok">满足</span></td><td>登录令牌 携带密码指纹与 tokenVersion；登录、踢人、角色禁用会使旧令牌失效；前端空闲清理本地会话。</td></tr>
+        <tr><td>输入校验与数据库注入防护</td><td><span class="tag ok">满足</span></td><td><code>server/utils/validate.js</code> 做输入校验；业务 数据库语句 使用参数化查询；未见拼接式 数据库语句注入主链路。</td></tr>
+        <tr><td>文件上传基础防护</td><td><span class="tag ok">满足</span></td><td><code>server/routes/upload.js</code> 有扩展名白名单、魔数校验、随机文件名、路径穿越校验；分片上传有会话与校验逻辑。</td></tr>
+        <tr><td>安全响应头与 Web 基础防护</td><td><span class="tag ok">满足</span></td><td><code>server.js</code> 使用 helmet，隐藏 X-Powered-By；nginx 有 内容安全策略、框架嵌套防护 等安全头配置。</td></tr>
+        <tr><td>自动化部署与进程自愈</td><td><span class="tag ok">满足</span></td><td><code>Jenkinsfile</code> 实现轮询检测、自动依赖安装、构建、迁移、后端重启、前后端健康检查；<code>ensure-pm2-processes.js</code> 保障核心进程齐全。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>二、部分满足的技术项</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>控制项</th><th>判定</th><th>已实现</th><th>差距</th></tr></thead>
+      <tbody>
+        <tr><td>多因素身份鉴别</td><td><span class="tag part">部分满足</span></td><td>高危操作前要求主账号密码复核。</td><td>不是真正的 多因素认证；无 动态口令、短信、邮件二次验证码。</td></tr>
+        <tr><td>密码生命周期管理</td><td><span class="tag part">部分满足</span></td><td>有密码复杂度、弱密码黑名单、修改密码接口、禁止新旧相同。</td><td>无首次登录强制改密、无定期改密策略、无密码过期提醒。</td></tr>
+        <tr><td>安全审计</td><td><span class="tag part">部分满足</span></td><td><code>operation_logs</code>、<code>approval_logs</code>、安全告警日志，记录用户、动作、模块、IP、时间、变更前后值，保留 90 天。</td><td>无退出日志落库；无哈希链/签名防篡改；无集中审计平台；数据库原生审计未启用。</td></tr>
+        <tr><td>网络边界访问控制</td><td><span class="tag part">部分满足</span></td><td>nginx 对 8080、9000 设 IP 白名单，拒绝敏感文件、隐藏目录和危险 超文本传输协议 方法，限制并发。</td><td>白名单为 <code>192.168.0.0/16</code>，范围偏大；实际 Windows 主机防火墙/fail2ban 未见启用证据。</td></tr>
+        <tr><td>通信传输安全</td><td><span class="tag part">部分满足</span></td><td>有 安全超文本传输协议 配置模板和证书部署指南。</td><td>当前 <code>qygl.conf</code> 实际监听明文 超文本传输协议，9000 的 传输层安全协议 配置被注释，未发现实际证书文件落地。</td></tr>
+        <tr><td>会话安全</td><td><span class="tag part">部分满足</span></td><td>登录令牌 签名、有效期、撤销、互踢、空闲清理。</td><td>令牌存 localStorage；可从 query 参数读取；未使用 浏览器会话凭证安全属性；设备维度口径存在不一致迹象。</td></tr>
+        <tr><td>数据完整性</td><td><span class="tag part">部分满足</span></td><td>关键流程有事务，导入导出有留痕，审计记录变更前后值。</td><td>未见独立备份文件 摘要 校验与校验报告；未见数据库层完整性约束覆盖所有关键表。</td></tr>
+        <tr><td>数据保密性</td><td><span class="tag part">部分满足</span></td><td>密码哈希；员工身份证、手机、地址按角色脱敏。</td><td>无字段级加密；数据库未启用 安全套接字层；附件 MinIO 未见服务端加密/密钥管理服务；备份文件明文可读。</td></tr>
+        <tr><td>备份与恢复</td><td><span class="tag part">部分满足</span></td><td><code>auto-backup.js</code> 每日定时备份、保留 14 份、打包附件、有加密代码与恢复接口、恢复前快照。</td><td>本地 <code>.env</code> 未发现 <code>BACKUP_ENCRYPT_KEY</code> 与 <code>BACKUP_REMOTE_PATH</code>；备份目录未见加密文件；无恢复演练记录。</td></tr>
+        <tr><td>个人信息保护</td><td><span class="tag part">部分满足</span></td><td>前端展示有脱敏；软删除与回收站机制存在。</td><td>无数据分类分级、个人信息清单、最小必要采集说明、删除/导出审批流程。</td></tr>
+        <tr><td>剩余信息保护</td><td><span class="tag part">部分满足</span></td><td>软删除、回收站、日志定期清理。</td><td>未见数据库删除后的介质级清除、附件彻底删除核验、退出登录后服务端令牌销毁。</td></tr>
+        <tr><td>权限管理</td><td><span class="tag part">部分满足</span></td><td>服务端 基于角色的访问控制 完整，高危操作二次密码确认。</td><td>前端存在硬编码姓名白名单；权限主要来自 localStorage，仅影响展示，仍有越权视觉误导风险。</td></tr>
+        <tr><td>变更管理</td><td><span class="tag part">部分满足</span></td><td>有 Git 提交、版本标签、推送前变更清单、数据库迁移登记。</td><td>无正式变更申请、审批、回退验证记录；Jenkins 失败告警只输出日志，未见主动通知。</td></tr>
+        <tr><td>漏洞与依赖审计</td><td><span class="tag part">部分满足</span></td><td><code>scripts/security-audit.js</code> 可执行 <code>npm audit</code>。</td><td>对应 PM2 进程默认注释关闭；Jenkins 未集成审计阶段；未见定期报告。</td></tr>
+        <tr><td>运维监控与告警</td><td><span class="tag part">部分满足</span></td><td>健康检查、安全告警日志、日志轮转、进程自愈。</td><td>告警主要是文件日志；无集中监控平台、短信/邮件/企业微信通知闭环证据。</td></tr>
+        <tr><td>资产管理</td><td><span class="tag part">部分满足</span></td><td>项目有部署清单、端口说明、进程清单。</td><td>无正式资产台账、资产责任人、生命周期管理记录。</td></tr>
+        <tr><td>应急响应</td><td><span class="tag part">部分满足</span></td><td>有备份恢复接口、安全告警日志、部署恢复说明。</td><td>无正式应急预案、事件分级、响应流程、演练记录。</td></tr>
+        <tr><td>系统建设管理</td><td><span class="tag part">部分满足</span></td><td>有部署方案、安全加固说明、回归测试报告、变更清单。</td><td>无定级备案材料、正式方案评审、测试验收报告、交付清单、等级测评报告。</td></tr>
+        <tr><td>岗位与职责</td><td><span class="tag part">部分满足</span></td><td><code>管理员权限说明.md</code> 定义管理员角色与职责。</td><td>无安全管理机构设置、安全员任命、岗位安全责任书。</td></tr>
+        <tr><td>离岗管理</td><td><span class="tag part">部分满足</span></td><td>有停用/离职账号检查脚本、管理员说明要求离职回收权限。</td><td>无离岗审批、保密义务延续、账号回收记录。</td></tr>
+        <tr><td>可信网络接入</td><td><span class="tag part">部分满足</span></td><td>nginx IP 白名单限制内网访问。</td><td>无终端准入、设备身份认证、网络准入控制。</td></tr>
+        <tr><td>入侵防范</td><td><span class="tag part">部分满足</span></td><td>参数化查询、输入校验、上传魔数校验、安全头、请求体限制、方法限制。</td><td>无 网页应用防火墙、无主机入侵检测、无恶意行为基线告警。</td></tr>
+        <tr><td>系统集成与配置管理</td><td><span class="tag part">部分满足</span></td><td>.env 集中配置、迁移脚本、Jenkins 自动化。</td><td>无配置基线、配置变更审批、配置审计。</td></tr>
+        <tr><td>外包与服务供应商管理</td><td><span class="tag part">部分满足</span></td><td>有部署指南和第三方工具使用说明。</td><td>无供应商安全协议、服务质量与退出条款、外包运维审计记录。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>三、明确未满足或未发现的控制项</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>控制项</th><th>判定</th><th>问题事实</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr><td>安全超文本传输协议 加密传输</td><td><span class="tag no">未满足</span></td><td>实际站点 8080、9000 使用明文 超文本传输协议；传输层安全协议 段为注释；未发现实际证书文件落地。</td><td>登录令牌、业务数据、附件在内网传输可被嗅探或篡改。</td></tr>
+        <tr><td>真正多因素认证</td><td><span class="tag no">未满足</span></td><td>没有 动态口令、短信、邮件验证码或硬件密钥；所谓二次验证只是重复输入密码。</td><td>管理员或高权限账号口令泄露后可直接接管系统。</td></tr>
+        <tr><td>强制首次改密/口令过期</td><td><span class="tag no">未满足</span></td><td>未发现 must-change-password 或 password-expired 机制。</td><td>初始口令长期有效，不符合三级身份鉴别强度要求。</td></tr>
+        <tr><td>默认弱口令与硬编码口令</td><td><span class="tag no">未满足</span></td><td>存在初始化路径写入固定弱口令；部分脚本和文档存在明文口令或账号清单文件。</td><td>一旦被读取源码或备份，可直接获得登录凭据。</td></tr>
+        <tr><td>审计日志防篡改</td><td><span class="tag no">未满足</span></td><td>无哈希链、签名、只读存储或独立审计服务器。</td><td>高权限用户可删除或篡改日志，审计可信性不足。</td></tr>
+        <tr><td>集中审计管理</td><td><span class="tag no">未满足</span></td><td>日志分散在数据库、Nginx 文件和本地 JSON 日志，无集中平台。</td><td>无法满足三级“集中管控、统一审计”要求。</td></tr>
+        <tr><td>数据库原生审计</td><td><span class="tag no">未满足</span></td><td>未发现 My数据库语句 审计插件或数据库审计配置。</td><td>直接连库操作无法被应用层日志完整记录。</td></tr>
+        <tr><td>退出登录审计</td><td><span class="tag no">未满足</span></td><td>操作日志字典有 logout 标签，但未发现写入退出日志的代码。</td><td>会话生命周期审计不完整。</td></tr>
+        <tr><td>备份加密生效</td><td><span class="tag no">未满足</span></td><td>备份加密代码存在，但本地环境未配置加密密钥；备份目录未见加密文件。</td><td>备份泄露即等于全库泄露。</td></tr>
+        <tr><td>异地备份生效</td><td><span class="tag no">未满足</span></td><td>异地复制代码存在，但未配置异地路径；无异地副本核验。</td><td>本机故障、勒索病毒或机房事故时可能无法恢复。</td></tr>
+        <tr><td>恢复演练</td><td><span class="tag no">未满足</span></td><td>有恢复接口，但未发现演练记录、恢复时长、完整性核验报告。</td><td>备份可用性未经证明。</td></tr>
+        <tr><td>字段级加密与数据库 安全套接字层</td><td><span class="tag no">未满足</span></td><td>敏感字段未加密存储；数据库连接未启用 安全套接字层；MinIO 未见服务端加密。</td><td>数据文件、备份、对象存储泄露后可直接读取业务数据。</td></tr>
+        <tr><td>数据分类分级</td><td><span class="tag no">未满足</span></td><td>未发现数据分类分级制度、数据字典、敏感数据清单。</td><td>无法按三级要求实施差异化保护。</td></tr>
+        <tr><td>恶意代码防范</td><td><span class="tag no">未满足</span></td><td>未发现 网页应用防火墙、主机防病毒、恶意代码扫描；上传白名单甚至包含可执行文件类型。</td><td>恶意文件上传、网页攻击和主机感染风险较高。</td></tr>
+        <tr><td>漏洞扫描与渗透测试</td><td><span class="tag no">未满足</span></td><td>未发现漏扫报告、渗透测试报告、修复闭环记录。</td><td>无法证明系统上线前和运营期漏洞风险受控。</td></tr>
+        <tr><td>补丁管理</td><td><span class="tag no">未满足</span></td><td>未发现操作系统、Node、Nginx、依赖的补丁基线与修复记录。</td><td>已知漏洞可能长期存在。</td></tr>
+        <tr><td>最小权限运行</td><td><span class="tag no">未满足</span></td><td>nssm 安装未指定运行账号，默认可能为 LocalSystem；数据库最小权限脚本仍是占位符状态。</td><td>服务被攻破后可能获得过高系统权限。</td></tr>
+        <tr><td>正式安全管理制度</td><td><span class="tag no">未满足</span></td><td>只有技术加固文档和部署指南，无正式制度汇编、安全策略、发布与评审记录。</td><td>管理层面无法支撑等保三级测评。</td></tr>
+        <tr><td>安全管理机构与人员管理</td><td><span class="tag no">未满足</span></td><td>无安全员任命、岗位责任书、录用审查、保密协议、安全培训记录。</td><td>责任和人员安全链条缺失。</td></tr>
+        <tr><td>应急预案与演练</td><td><span class="tag no">未满足</span></td><td>无正式应急预案、事件分级、处置流程、演练记录。</td><td>真实安全事件下处置不可控。</td></tr>
+        <tr><td>定级备案与等级测评</td><td><span class="tag no">未满足</span></td><td>未发现定级报告、备案证明、测评报告、整改报告。</td><td>等级保护合规闭环缺失。</td></tr>
+        <tr><td>安全事件处置闭环</td><td><span class="tag no">未满足</span></td><td>有安全告警日志，但无事件工单、处置责任人、处置结果、复盘记录。</td><td>告警无法证明已响应和闭环。</td></tr>
+        <tr><td>配置基线与审计</td><td><span class="tag no">未满足</span></td><td>无配置基线清单、定期核查记录、配置漂移检测。</td><td>长期运维后安全配置可能悄悄回退。</td></tr>
+        <tr><td>终端准入</td><td><span class="tag no">未满足</span></td><td>仅依赖内网 IP 白名单，无终端身份认证或准入控制。</td><td>内网任意终端可直接访问系统入口。</td></tr>
+        <tr><td>可信验证</td><td><span class="tag no">未满足</span></td><td>未发现系统启动完整性校验、可信度量或可信平台模块相关实现。</td><td>三级“可信验证”控制项无法证明。</td></tr>
+        <tr><td>独立安全审计管理员</td><td><span class="tag no">未满足</span></td><td>管理员角色可覆盖面较广，未见审计管理员与系统管理员职责分离。</td><td>违反三权分立倾向，审计独立性不足。</td></tr>
+        <tr><td>数据出境管理</td><td><span class="tag no">未满足</span></td><td>未发现数据出境识别与审批制度。</td><td>若存在跨境组件或云服务，合规风险不可控。</td></tr>
+        <tr><td>源码与开发环境安全</td><td><span class="tag no">未满足</span></td><td>仓库中含测试探针、账号清单、历史明文口令数据、旧构建目录。</td><td>源码泄露会暴露凭据、结构和测试路径。</td></tr>
+        <tr><td>自动化依赖安全闭环</td><td><span class="tag no">未满足</span></td><td>审计脚本存在但默认关闭，Jenkins 未集成，未见审计结果门禁。</td><td>高危依赖可能随部署上线。</td></tr>
+        <tr><td>国密或强加密要求</td><td><span class="tag no">未满足</span></td><td>未见 SM2/SM3/SM4 等密码应用方案，核心仍是通用算法。</td><td>特定行业或场景测评时可能扣分或不符合。</td></tr>
+        <tr><td>正式交付与验收</td><td><span class="tag no">未满足</span></td><td>无交付清单、验收报告、源码与文档移交记录。</td><td>建设过程证据不足。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>四、无法从项目代码确认的项</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>控制项</th><th>判定</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>物理位置选择</td><td><span class="tag na">无法确认</span></td><td>需现场核验机房、防雷、防火、防水、温湿度、电力供应、电磁防护。</td></tr>
+        <tr><td>机房出入控制</td><td><span class="tag na">无法确认</span></td><td>需门禁、监控、来访登记记录。</td></tr>
+        <tr><td>生产网络拓扑</td><td><span class="tag na">无法确认</span></td><td>需确认边界设备、区域划分、防火墙策略实际落地。</td></tr>
+        <tr><td>生产主机账号权限</td><td><span class="tag na">无法确认</span></td><td>需现场核查 Windows 用户、服务运行账号、目录 访问控制列表。</td></tr>
+        <tr><td>防病毒与补丁状态</td><td><span class="tag na">无法确认</span></td><td>需生产主机杀毒软件、补丁版本和扫描记录。</td></tr>
+        <tr><td>备份介质安全</td><td><span class="tag na">无法确认</span></td><td>需核查备份介质存放、访问控制、销毁流程。</td></tr>
+        <tr><td>现场人员培训与保密协议</td><td><span class="tag na">无法确认</span></td><td>需人事与安全培训档案。</td></tr>
+        <tr><td>对外服务与供应商协议</td><td><span class="tag na">无法确认</span></td><td>需合同、服务级别协议、保密条款。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>五、阻断级整改优先级</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>级别</th><th>整改事项</th><th>建议目标</th></tr></thead>
+      <tbody>
+        <tr><td class="prio p0">P0</td><td>启用 安全传输协议，8080、9000 全站强制加密，关闭明文入口，配置安全证书与 传输层安全协议1.2 以上协议。</td><td>解决传输保密性和完整性硬伤。</td></tr>
+        <tr><td class="prio p0">P0</td><td>清理固定弱口令、硬编码口令、账号清单文件；管理员和高权限账号启用真正 多因素认证；实施首次登录强制改密。</td><td>满足三级身份鉴别强度。</td></tr>
+        <tr><td class="prio p0">P0</td><td>补齐审计闭环：退出日志、数据库审计、日志防篡改、集中审计、审计管理员独立职责。</td><td>解决审计可信性和三权分立问题。</td></tr>
+        <tr><td class="prio p0">P0</td><td>让备份加密与异地备份真实生效，配置密钥和异地路径，做一次完整恢复演练并留存报告。</td><td>证明数据可恢复且备份泄露不可读。</td></tr>
+        <tr><td class="prio p1">P1</td><td>Windows 主机最小权限：服务运行账号降级、目录 访问控制列表 收敛、防火墙策略固化、关闭不必要端口。</td><td>降低主机被攻破后的横向影响。</td></tr>
+        <tr><td class="prio p1">P1</td><td>接入 网页应用防火墙 或主机防恶意代码，禁止上传可执行文件，补齐漏洞扫描与渗透测试。</td><td>满足区域边界与计算环境入侵防范。</td></tr>
+        <tr><td class="prio p1">P1</td><td>建立数据分类分级、个人信息清单、字段级加密或脱敏策略、附件存储加密。</td><td>满足数据保密性和个人信息保护。</td></tr>
+        <tr><td class="prio p1">P1</td><td>把依赖审计加入 Jenkins 门禁，高危漏洞阻断发布；建立补丁基线和修复台账。</td><td>形成漏洞管理闭环。</td></tr>
+        <tr><td class="prio p2">P2</td><td>补齐等保管理制度汇编、岗位责任、人员安全、培训、应急、变更、配置、供应商管理文档。</td><td>支撑正式测评。</td></tr>
+        <tr><td class="prio p2">P2</td><td>完成定级备案、差距测评、整改复测，形成正式测评报告。</td><td>取得合规结论。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>六、证据索引</h2>
+  <div class="card">
+    <ul>
+      <li>身份与权限：<code>server/utils/security.js</code>、<code>server/routes/auth.js</code>、<code>server/middleware/requireAuth.js</code>、<code>server/utils/identity.js</code>。</li>
+      <li>审计与日志：<code>server/routes/operation-logs.js</code>、<code>server/utils/approvalLog.js</code>、<code>server/utils/security-alert.js</code>、<code>scripts/cleanup-logs.js</code>。</li>
+      <li>网络配置：<code>nginx-1.22.1/conf/qygl.conf</code>、<code>nginx-1.22.1/conf/nginx.conf</code>、<code>conf/security-headers.conf</code>、<code>docs/nginx-https-complete.conf</code>。</li>
+      <li>上传与存储：<code>server/routes/upload.js</code>、<code>server/utils/minioStorage.js</code>、<code>src/components/resource/FilePanel.vue</code>。</li>
+      <li>备份恢复：<code>scripts/auto-backup.js</code>、<code>scripts/backup-crypto.js</code>、<code>server/routes/backup.js</code>。</li>
+      <li>运维部署：<code>Jenkinsfile</code>、<code>scripts/ensure-pm2-processes.js</code>、<code>scripts/monitor-health.js</code>、<code>scripts/security-audit.js</code>。</li>
+      <li>管理文档：<code>DEPLOY_SECURITY.md</code>、<code>docs/安全加固说明文档.md</code>、<code>docs/security-enhancement-recommendations.md</code>、<code>管理员权限说明.md</code>、<code>docs/部署运维说明.md</code>。</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

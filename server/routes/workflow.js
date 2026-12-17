@@ -3,7 +3,7 @@
  */
 
 import express from 'express';
-import { createNotification, createOperationLog } from '../utils/audit.js';
+import { createNotification, createOperationLog, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { requireRole, isBuiltinAdmin } from '../middleware/auth.js';
@@ -324,7 +324,8 @@ router.post("/projects", async (req, res) => {
         action: 'create',
         module: 'project',
         targetName: title || `协同申请(${projectCode})`,
-        detail: `协同，发起方1人，协同对象${collaborators.length}个`
+        detail: `协同，发起方1人，协同对象${collaborators.length}个`,
+        afterValue: { 项目名称: title, 项目编号: projectCode, 协同对象数: collaborators.length, 状态: 'processing' }
       });
       await appendApprovalLog(pool, {
         applicationType: 'project',
@@ -431,7 +432,8 @@ router.post("/projects", async (req, res) => {
       action: 'create',
       module: 'project',
       targetName: projectName || project_name || `协同申请(${projectCode})`,
-      detail: `创建协同申请，提交给${approverNameVal || '未指定'}审批`
+      detail: `创建协同申请，提交给${approverNameVal || '未指定'}审批`,
+      afterValue: { 项目名称: projectName || project_name || '', 项目编号: projectCode, 审批人: approverNameVal || null, 状态: 'pending' }
     });
     await appendApprovalLog(pool, { applicationType: 'project', applicationId: result.insertId, actor: applicantNameVal, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: 'pending', targetUser: approverNameVal || '' });
     // 通知审批人
@@ -545,6 +547,7 @@ router.post('/projects/:id/approve', async (req, res) => {
         module: 'project',
         targetName: `${project.project_name}项目(${project.project_code})`,
         detail: comment || '',
+        beforeValue: project, afterValue: { 审批人: forwardTo, 备注: newComment },
         ipAddress: req.ip
       });
       await appendApprovalLog(pool, { applicationType: 'project', applicationId: id, actor: getRealName(req) || currentApprover || '系统', actorRole: '审批人', action: 'forward', fromStatus: project.status, toStatus: project.status, targetUser: forwardTo, comment: comment || '' });
@@ -617,6 +620,7 @@ router.post('/projects/:id/approve', async (req, res) => {
       module: 'project',
       targetName: `${project.project_name}项目(${project.project_code})`,
       detail: comment || '',
+      beforeValue: project, afterValue: { 状态: newStatus, 当前步骤: newStep, 备注: accumComment },
       ipAddress: req.ip
     });
     const prjLogAction = action === 'agree' ? 'approve' : action === 'reject' ? 'reject' : 'update';
@@ -675,7 +679,7 @@ router.post('/projects/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'project', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -703,7 +707,7 @@ router.post('/projects/:id/return', async (req, res) => {
     await pool.query('UPDATE project_applications SET status = ?, return_reason = ? WHERE id = ?', ['已退回', reason, id]);
     await appendReturnHistory(pool, 'project_applications', id, operator, reason);
     await createNotification(pool, { userId: rec.applicant_name, title: '项目申请被退回', content: `您的${rec.project_name}项目申请(${rec.project_code})被${operator}退回，原因：${reason}`, type: 'approval', relatedId: parseInt(id), relatedType: 'project' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回', 退回理由: reason } });
     await appendApprovalLog(pool, { applicationType: 'project', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -727,7 +731,7 @@ router.post('/projects/:id/soft-delete', async (req, res) => {
       return res.status(400).json({ success: false, message: '仅「已撤回/草稿」状态可删除' });
     }
     await pool.query('UPDATE project_applications SET is_deleted = 1 WHERE id = ?', [id]);
-    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: '软删除（逻辑删除）' });
+    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'project', targetName: `${rec.project_name}项目(${rec.project_code})`, detail: '软删除（逻辑删除）', beforeValue: rec, afterValue: null });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除项目失败:', error);
@@ -786,6 +790,7 @@ router.put('/projects/update-manager', requireRole('系统管理员', '总经理
       action: 'update',
       module: 'project',
       targetName: `产品分类"${projectType}"负责人变更为${manager}`,
+      beforeValue: null, afterValue: { 项目类型: projectType, 负责人: manager },
     });
     res.json({ success: true, message: '项目负责人更新成功' });
   } catch (error) {
@@ -1002,7 +1007,8 @@ router.post("/business-trips", async (req, res) => {
       action: 'create',
       module: 'business_trip',
       targetName: `出差申请(${tripCode})`,
-      detail: `创建出差申请，目的地: ${destination || ''}, 天数: ${finalDays}, 提交给${approverNameVal || '未指定'}审批`
+      detail: `创建出差申请，目的地: ${destination || ''}, 天数: ${finalDays}, 提交给${approverNameVal || '未指定'}审批`,
+      afterValue: { 目的地: destination || '', 天数: finalDays, 申请编号: tripCode, 审批人: approverNameVal || null, 状态: 'pending' }
     });
     await appendApprovalLog(pool, { applicationType: 'businessTrip', applicationId: result.insertId, actor: applicantNameVal, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: 'pending', targetUser: approverNameVal || '' });
     res.json({
@@ -1090,6 +1096,7 @@ router.post('/business-trips/:id/approve', async (req, res) => {
         module: 'business_trip',
         targetName: `${trip.destination}出差(${trip.trip_code})`,
         detail: comment || '',
+        beforeValue: trip, afterValue: { 审批人: forwardTo, 备注: newComment },
         ipAddress: req.ip
       });
       await appendApprovalLog(pool, { applicationType: 'businessTrip', applicationId: id, actor: getRealName(req) || currentApprover || '系统', actorRole: '审批人', action: 'forward', fromStatus: trip.status, toStatus: trip.status, targetUser: forwardTo, comment: comment || '' });
@@ -1162,6 +1169,7 @@ router.post('/business-trips/:id/approve', async (req, res) => {
       module: 'business_trip',
       targetName: `${trip.destination}出差(${trip.trip_code})`,
       detail: comment || '',
+      beforeValue: trip, afterValue: { 状态: newStatus, 当前步骤: newStep, 备注: accumComment },
       ipAddress: req.ip
     });
     const tripLogAction = action === 'agree' ? 'approve' : action === 'reject' ? 'reject' : 'update';
@@ -1240,6 +1248,7 @@ router.post('/projects/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'project_applications', id);
     const r = await resubmitApplication(pool, {
       table: 'project_applications',
       id,
@@ -1262,7 +1271,8 @@ router.post('/projects/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'project',
       targetName: `${operator}的项目申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore, afterValue: { 状态: 'pending' }
     });
     await appendApprovalLog(pool, { applicationType: 'project', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: 'pending' });
     res.json({ success: true, message: r.message });

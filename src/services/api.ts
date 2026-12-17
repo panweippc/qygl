@@ -257,13 +257,16 @@ export interface FileUploadLog {
   id: number;
   username: string;
   action: string;
+  categoryId: number | null;
+  categoryName: string | null;
   targetId: number | null;
   targetName: string;
   detail: string;
   createdAt: string;
 }
-export const getFileUploadLogs = async (): Promise<ApiResponse<FileUploadLog[]>> =>
-  (await api.get('/file-upload-logs')).data;
+// categoryId: 数字=指定分类；'all'=全部（含历史无分类）；'uncategorized'=未分类
+export const getFileUploadLogs = async (categoryId?: number | 'all' | 'uncategorized'): Promise<ApiResponse<FileUploadLog[]>> =>
+  (await api.get('/file-upload-logs', { params: categoryId === undefined ? {} : { categoryId } })).data;
 
 // 资料中心：统一分类（业务线）及每类的 文件/文章/项目 计数 + 未分类桶
 export interface ResourceCategoryStat {

@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog, getOperator } from '../utils/audit.js';
+import { createNotification, createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
@@ -112,7 +112,7 @@ router.post('/reimbursements/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'reimbursement', targetName: `${rec.reimburseType || ''}报销`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'reimbursement', targetName: `${rec.reimburseType || ''}报销`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -142,7 +142,7 @@ router.post('/reimbursements/:id/return', async (req, res) => {
     await pool.execute('UPDATE reimbursements SET status = ?, result = ?, return_reason = ? WHERE id = ?', ['已退回', `${prevRet}${operator}:退回`, reason, id]);
     await appendReturnHistory(pool, 'reimbursements', id, operator, reason);
     await createNotification(pool, { userId: rec.applicant, title: '报销申请被退回', content: `您的${rec.reimburseType || ''}报销被${operator}退回，原因：${reason}`, type: 'approval' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'reimbursement', targetName: `${rec.reimburseType || ''}报销`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'reimbursement', targetName: `${rec.reimburseType || ''}报销`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回' } });
     await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -178,7 +178,7 @@ router.post('/reimbursements', async (req, res) => {
     await createNotification(pool, {
       userId: approver, title: '报销审批提醒', content: `${applicant} 提交了${amount}元的${reimburseType}报销申请，请审批`, type: 'approval',
     });
-    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'reimbursement', targetName: `${reimburseType}报销(${amount}元)`, detail: `提交给${approver}审批` });
+    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'reimbursement', targetName: `${reimburseType}报销(${amount}元)`, detail: `提交给${approver}审批`, afterValue: { 申请人: applicant, 报销类型: reimburseType, 金额: amount, 报销日期: reimburseDate, 审批人: approver, 状态: '审批中' } });
     await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
 
     res.json({ success: true, message: '报销申请提交成功', data: { id: ins.insertId, applicationCode } });
@@ -219,7 +219,7 @@ router.put('/reimbursements/:id', async (req, res) => {
       if (app) {
         await createNotification(pool, { userId: app.applicant, title: '报销已转发', content: `您的${app.reimburseType}报销(${app.amount}元)已转发至总经理审批`, type: 'approval' });
         await createNotification(pool, { userId: forwardTo, title: '报销审批提醒', content: `${app.applicant} 的${app.reimburseType}报销(${app.amount}元)已转发给您，请审批`, type: 'approval' });
-        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'reimbursement', targetName: `${app.applicant}的${app.reimburseType}报销`, detail: comment || '' });
+        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'reimbursement', targetName: `${app.applicant}的${app.reimburseType}报销`, detail: comment || '', beforeValue: current, afterValue: { 状态: app.status, 审批人: app.approver } });
         await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: 'forward', fromStatus: current?.status || '', toStatus: current?.status || '', targetUser: forwardTo, comment: comment || '' });
       }
     } else {
@@ -240,7 +240,7 @@ router.put('/reimbursements/:id', async (req, res) => {
       if (app) {
         const actionLabel = result === '批准' ? '已通过' : result === '拒绝' ? '被拒绝' : '已更新';
         await createNotification(pool, { userId: app.applicant, title: `报销${actionLabel}`, content: `您的${app.reimburseType}报销(${app.amount}元)${actionLabel}`, type: 'approval' });
-        await createOperationLog(pool, { username: getOperator(req), action: result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update', module: 'reimbursement', targetName: `${app.applicant}的${app.reimburseType}报销`, detail: comment || '' });
+        await createOperationLog(pool, { username: getOperator(req), action: result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update', module: 'reimbursement', targetName: `${app.applicant}的${app.reimburseType}报销`, detail: comment || '', beforeValue: current, afterValue: { 状态: app.status, 审批结果: app.result } });
         const rbLogAction = result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update';
         await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: rbLogAction, fromStatus: current?.status || '', toStatus: status, comment: comment || '' });
       }
@@ -272,7 +272,7 @@ router.post('/reimbursements/:id/soft-delete', async (req, res) => {
     }
     const info = rows[0] || {};
     await pool.execute('UPDATE reimbursements SET is_deleted = 1 WHERE id = ?', [id]);
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'soft_delete', module: 'reimbursement', targetId: id, targetName: `${info.applicant || ''}的${info.reimburseType || ''}报销`, detail: `软删除报销申请: ${info.reimburseType || ''}报销`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'soft_delete', module: 'reimbursement', targetId: id, targetName: `${info.applicant || ''}的${info.reimburseType || ''}报销`, detail: `软删除报销申请: ${info.reimburseType || ''}报销`, beforeValue: info, afterValue: { is_deleted: 1 }, ipAddress: req.ip });
     res.json({ success: true, message: '报销申请删除成功' });
   } catch (error) {
     console.error('删除报销申请失败:', error);
@@ -299,7 +299,7 @@ router.delete('/reimbursements/:id', async (req, res) => {
     }
     const info = rows[0] || {};
     await pool.execute('UPDATE reimbursements SET is_deleted = 1 WHERE id = ?', [id]);
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'soft_delete', module: 'reimbursement', targetId: id, targetName: `${info.applicant || ''}的${info.reimburseType || ''}报销`, detail: `软删除报销申请: ${info.reimburseType || ''}报销`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'soft_delete', module: 'reimbursement', targetId: id, targetName: `${info.applicant || ''}的${info.reimburseType || ''}报销`, detail: `软删除报销申请: ${info.reimburseType || ''}报销`, beforeValue: info, afterValue: { is_deleted: 1 }, ipAddress: req.ip });
     res.json({ success: true, message: '报销申请删除成功' });
   } catch (error) {
     console.error('删除报销申请失败:', error);
@@ -315,6 +315,7 @@ router.post('/reimbursements/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'reimbursements', id);
     const r = await resubmitApplication(pool, {
       table: 'reimbursements',
       id,
@@ -337,7 +338,9 @@ router.post('/reimbursements/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'reimbursement',
       targetName: `${operator}的报销申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore,
+      afterValue: { 状态: '审批中' }
     });
     await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: '审批中' });
     res.json({ success: true, message: r.message });

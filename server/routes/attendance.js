@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog, getOperator } from '../utils/audit.js';
+import { createNotification, createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
@@ -73,7 +73,7 @@ router.post('/leave-applications/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'leave', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -104,7 +104,7 @@ router.post('/leave-applications/:id/return', async (req, res) => {
     await pool.execute('UPDATE leave_applications SET status = ?, result = ?, return_reason = ? WHERE id = ?', ['已退回', `${prevRet}${operator}:退回`, reason, id]);
     await appendReturnHistory(pool, 'leave_applications', id, operator, reason);
     await createNotification(pool, { userId: rec.applicant, title: '请假申请被退回', content: `您的${rec.leaveType || ''}请假被${operator}退回，原因：${reason}`, type: 'approval' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回' } });
     await appendApprovalLog(pool, { applicationType: 'leave', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -128,7 +128,7 @@ router.post('/leave-applications/:id/soft-delete', async (req, res) => {
       return res.status(400).json({ success: false, message: '仅「已撤回/草稿」状态可删除' });
     }
     await pool.execute('UPDATE leave_applications SET is_deleted = 1 WHERE id = ?', [id]);
-    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: '软删除（逻辑删除）' });
+    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'attendance', targetName: `${rec.leaveType || ''}请假`, detail: '软删除（逻辑删除）', beforeValue: rec, afterValue: { is_deleted: 1 } });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除请假失败:', error);
@@ -192,7 +192,8 @@ router.post('/leave-applications', async (req, res) => {
       action: 'submit',
       module: 'attendance',
       targetName: `${leaveType}请假(${days}天)`,
-      detail: `提交给${approver}审批`
+      detail: `提交给${approver}审批`,
+      afterValue: { 申请人: applicant, 请假类型: leaveType, 开始日期: startDate, 结束日期: endDate, 天数: days, 审批人: approver, 状态: '审批中' }
     });
     await appendApprovalLog(pool, {
       applicationType: 'leave', applicationId: ins.insertId,
@@ -264,7 +265,9 @@ router.put('/leave-applications/:id', async (req, res) => {
           action: 'forward',
           module: 'attendance',
           targetName: `${app.applicant}的${app.leaveType}请假`,
-          detail: comment || ''
+          detail: comment || '',
+          beforeValue: current,
+          afterValue: { 状态: app.status, 审批人: app.approver }
         });
         await appendApprovalLog(pool, { applicationType: 'leave', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: 'forward', fromStatus: current?.status || '', toStatus: current?.status || '', targetUser: forwardTo, comment: comment || '' });
       }
@@ -295,7 +298,9 @@ router.put('/leave-applications/:id', async (req, res) => {
           action: result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update',
           module: 'attendance',
           targetName: `${app.applicant}的${app.leaveType}请假`,
-          detail: comment || ''
+          detail: comment || '',
+          beforeValue: current,
+          afterValue: { 状态: app.status, 审批结果: app.result }
         });
         const leaveLogAction = result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : (result === '取消' ? 'cancel' : 'update');
         await appendApprovalLog(pool, { applicationType: 'leave', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: leaveLogAction, fromStatus: current?.status || '', toStatus: status, comment: comment || '' });
@@ -319,7 +324,7 @@ router.delete('/leave-applications/:id', async (req, res) => {
     const info = rows[0] || {};
     await pool.execute('DELETE FROM leave_applications WHERE id = ?', [id]);
     // 删除请假申请审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'attendance', targetId: id, targetName: `${info.applicant || ''}的${info.leaveType || ''}请假`, detail: `删除请假申请: ${info.leaveType || ''}请假`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'attendance', targetId: id, targetName: `${info.applicant || ''}的${info.leaveType || ''}请假`, detail: `删除请假申请: ${info.leaveType || ''}请假`, beforeValue: info, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '请假申请删除成功' });
   } catch (error) {
     console.error('删除请假申请失败:', error);
@@ -335,6 +340,7 @@ router.post('/leave-applications/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'leave_applications', id);
     const r = await resubmitApplication(pool, {
       table: 'leave_applications',
       id,
@@ -357,7 +363,9 @@ router.post('/leave-applications/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'leave',
       targetName: `${operator}的请假申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore,
+      afterValue: { 状态: '审批中' }
     });
     await appendApprovalLog(pool, { applicationType: 'leave', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: '审批中' });
     res.json({ success: true, message: r.message });

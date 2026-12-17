@@ -30,7 +30,7 @@
     </div>
 
     <div class="log-table" v-loading="loading">
-      <el-table :data="logs" style="width:100%" size="small" empty-text="暂无操作日志">
+      <el-table :data="logs" style="width:100%" size="small" empty-text="暂无操作日志" :row-class-name="rowClass">
         <el-table-column type="expand">
           <template #default="{ row }">
             <div v-if="row.beforeValue || row.afterValue" class="diff-detail">
@@ -136,6 +136,12 @@ const FIELD_MAP: Record<string, string> = {
 
 function fieldLabel(key: string) {
   return FIELD_MAP[key] || key
+}
+
+// 无 before/after 变更详情的记录不显示展开箭头（避免点开只有一句「无变更详情」的空交互）
+function rowClass({ row }: { row: any }): string {
+  const hasDiff = !!(row.beforeValue && Object.keys(row.beforeValue).length) || !!(row.afterValue && Object.keys(row.afterValue).length)
+  return hasDiff ? '' : 'no-diff-row'
 }
 
 function moduleLabel(module: string) {
@@ -263,4 +269,7 @@ onMounted(() => {
 .diff-val.old { color: #d9534f; }
 .diff-val.new { color: #28a745; }
 .diff-empty { color: #bbb; font-size: 12px; }
+/* 无数据变更详情的行隐藏展开箭头，避免无效的下拉展开 */
+:deep(.el-table .no-diff-row .el-table__expand-icon) { display: none; }
+:deep(.el-table .no-diff-row > td.el-table__expanded-cell) { display: none; }
 </style>

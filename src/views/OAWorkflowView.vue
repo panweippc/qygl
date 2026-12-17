@@ -672,25 +672,26 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="distributedDetailVisible" title="下发详情" width="560px" class="custom-dialog" :modal="false">
-      <el-table :data="distributedDetailRows" border size="small" style="width: 100%" max-height="460">
-        <el-table-column prop="label" label="字段" width="140" />
-        <el-table-column label="内容" min-width="240">
-          <template #default="{ row }">
-            <span v-if="row.attachments && row.attachments.length">
-              <a
-                v-for="(f, i) in row.attachments"
-                :key="i"
-                href="javascript:void(0)"
-                class="attachment-link"
-                style="margin-right: 12px;"
-                @click.prevent="downloadAttachment(f)"
-              >📎 {{ f.name }}</a>
-            </span>
-            <span v-else>{{ row.value }}</span>
-          </template>
-        </el-table-column>
-      </el-table>
+    <el-dialog v-model="distributedDetailVisible" title="下发详情" width="760px" class="custom-dialog" :modal="false">
+      <el-descriptions :column="2" border size="small" class="detail-descriptions">
+        <el-descriptions-item
+          v-for="row in distributedDetailRows"
+          :key="row.label"
+          :label="row.label"
+        >
+          <span v-if="row.attachments && row.attachments.length">
+            <a
+              v-for="(f, i) in row.attachments"
+              :key="i"
+              href="javascript:void(0)"
+              class="attachment-link"
+              style="margin-right: 12px;"
+              @click.prevent="downloadAttachment(f)"
+            >📎 {{ f.name }}</a>
+          </span>
+          <span v-else>{{ row.value }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
       <div
         class="detail-section lifecycle-block distributed-lifecycle"
         v-if="lifecycleTimeline.length > 0"

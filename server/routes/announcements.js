@@ -312,6 +312,7 @@ router.post('/announcements', requireAnnounceAdmin, async (req, res) => {
     createOperationLog(pool, {
       username: getOperator(req), action: 'create', module: 'announcement',
       targetId: result.insertId, targetName: title, detail: `新增公告《${title}》(${status})`,
+      afterValue: { 标题: title, 分类: category, 状态: status, 紧急程度: priority, 是否置顶: isTop === 1 ? '是' : '否' },
     });
     res.json({ success: true, message: '公告已保存', data: { id: result.insertId } });
   } catch (error) {
@@ -379,6 +380,8 @@ router.delete('/announcements/:id', requireAnnounceAdmin, async (req, res) => {
     createOperationLog(pool, {
       username: getOperator(req), action: 'delete', module: 'announcement',
       targetId: id, targetName: rows[0].title, detail: `删除公告《${rows[0].title}》`,
+      beforeValue: { 标题: rows[0].title, 发布人: rows[0].publisher },
+      afterValue: null,
     });
     res.json({ success: true, message: '公告已删除' });
   } catch (error) {

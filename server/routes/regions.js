@@ -1,5 +1,5 @@
 import express from 'express';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { requireRole } from '../middleware/auth.js';
 const router = express.Router();
 
@@ -145,7 +145,7 @@ router.post('/provinces', async (req, res) => {
       [name, code, now]
     );
     // 创建省份审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `省份: ${name}`, detail: `创建省份: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `省份: ${name}`, detail: `创建省份: ${name}`, afterValue: { 省份名称: name, 代码: code }, ipAddress: req.ip });
     res.json({ success: true, message: '省份创建成功', data: { id: result.insertId, name, code } });
   } catch (error) {
     console.error('创建省份失败:', error);
@@ -177,9 +177,10 @@ router.put('/provinces/:id', async (req, res) => {
       return res.json({ success: false, message: '省份代码已存在' });
     }
 
+    const __auditBefore = await getRecordBefore(pool, 'provinces', id);
     await pool.execute('UPDATE provinces SET name = ?, code = ? WHERE id = ?', [name, code, id]);
     // 编辑省份审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `省份: ${name}`, detail: `编辑省份: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `省份: ${name}`, detail: `编辑省份: ${name}`, beforeValue: __auditBefore, afterValue: { 省份名称: name, 代码: code }, ipAddress: req.ip });
     res.json({ success: true, message: '省份编辑成功' });
   } catch (error) {
     console.error('编辑省份失败:', error);
@@ -229,7 +230,7 @@ router.delete('/provinces/:id', async (req, res) => {
       connection.release();
 
       // 删除省份审计
-      createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `省份: ${provName}`, detail: `删除省份: ${provName}（含其下城市/旗县/项目）`, ipAddress: req.ip });
+      createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `省份: ${provName}`, detail: `删除省份: ${provName}（含其下城市/旗县/项目）`, beforeValue: provRows[0] || null, afterValue: null, ipAddress: req.ip });
       res.json({ success: true, message: '省份删除成功' });
     } catch (error) {
       await connection.rollback();
@@ -252,7 +253,7 @@ router.post('/cities', async (req, res) => {
       [name, code, provinceId, now]
     );
     // 创建城市审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `城市: ${name}`, detail: `创建城市: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `城市: ${name}`, detail: `创建城市: ${name}`, afterValue: { 城市名称: name, 代码: code, 省份ID: provinceId }, ipAddress: req.ip });
     res.json({ success: true, message: '城市创建成功', data: { id: result.insertId, name, code, provinceId } });
   } catch (error) {
     console.error('创建城市失败:', error);
@@ -295,9 +296,10 @@ router.put('/cities/:id', requireRole('系统管理员', '总经理'), async (re
     updateQuery += ' WHERE id = ?';
     updateParams.push(id);
 
+    const __auditBefore = await getRecordBefore(pool, 'cities', id);
     await pool.execute(updateQuery, updateParams);
     // 编辑城市审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `城市: ${name}`, detail: `编辑城市: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `城市: ${name}`, detail: `编辑城市: ${name}`, beforeValue: __auditBefore, afterValue: { 城市名称: name, 代码: code, 省份ID: provinceId ?? __auditBefore?.provinceId ?? null }, ipAddress: req.ip });
     res.json({ success: true, message: '城市编辑成功' });
   } catch (error) {
     console.error('编辑城市失败:', error);
@@ -337,7 +339,7 @@ router.delete('/cities/:id', async (req, res) => {
       connection.release();
 
       // 删除城市审计
-      createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `城市: ${cityName}`, detail: `删除城市: ${cityName}（含其下旗县/项目）`, ipAddress: req.ip });
+      createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `城市: ${cityName}`, detail: `删除城市: ${cityName}（含其下旗县/项目）`, beforeValue: cityRows[0] || null, afterValue: null, ipAddress: req.ip });
       res.json({ success: true, message: '城市删除成功' });
     } catch (error) {
       await connection.rollback();
@@ -360,7 +362,7 @@ router.post('/counties', async (req, res) => {
       [name, code, cityId, now]
     );
     // 创建旗县审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `旗县: ${name}`, detail: `创建旗县: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'create', module: 'region', targetId: result.insertId, targetName: `旗县: ${name}`, detail: `创建旗县: ${name}`, afterValue: { 旗县名称: name, 代码: code, 城市ID: cityId }, ipAddress: req.ip });
     res.json({ success: true, message: '旗县创建成功', data: { id: result.insertId, name, code, cityId } });
   } catch (error) {
     console.error('创建旗县失败:', error);
@@ -403,9 +405,10 @@ router.put('/counties/:id', requireRole('系统管理员', '总经理'), async (
     updateQuery += ' WHERE id = ?';
     updateParams.push(id);
 
+    const __auditBefore = await getRecordBefore(pool, 'counties', id);
     await pool.execute(updateQuery, updateParams);
     // 编辑旗县审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `旗县: ${name}`, detail: `编辑旗县: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'update', module: 'region', targetId: id, targetName: `旗县: ${name}`, detail: `编辑旗县: ${name}`, beforeValue: __auditBefore, afterValue: { 旗县名称: name, 代码: code, 城市ID: cityId ?? __auditBefore?.cityId ?? null }, ipAddress: req.ip });
     res.json({ success: true, message: '旗县编辑成功' });
   } catch (error) {
     console.error('编辑旗县失败:', error);
@@ -425,7 +428,7 @@ router.delete('/counties/:id', async (req, res) => {
     await pool.execute('UPDATE closing_projects SET is_deleted = 1 WHERE countyId = ?', [id]);
     await pool.execute('DELETE FROM counties WHERE id = ?', [id]);
     // 删除旗县审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `旗县: ${coName}`, detail: `删除旗县: ${coName}（含其下项目）`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'region', targetId: id, targetName: `旗县: ${coName}`, detail: `删除旗县: ${coName}（含其下项目）`, beforeValue: existing[0] || null, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '旗县删除成功' });
   } catch (error) {
     console.error('删除旗县失败:', error);

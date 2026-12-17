@@ -60,6 +60,7 @@ router.put('/sales-funnel/data/:id', requireSalesWriter, async (req, res) => {
   const { count, amount } = req.body;
   try {
     const { pool } = req.app.locals;
+    const __auditBefore = await getRecordBefore(pool, 'sales_funnel_data', id);
     await pool.execute(
       'UPDATE sales_funnel_data SET count = ?, amount = ? WHERE id = ?',
       [count, amount, id]
@@ -70,7 +71,9 @@ router.put('/sales-funnel/data/:id', requireSalesWriter, async (req, res) => {
       action: 'update',
       module: 'sales',
       targetName: `销售漏斗数据(id=${id})`,
-      detail: `更新销售漏斗: count=${count}, amount=${amount}`
+      detail: `更新销售漏斗: count=${count}, amount=${amount}`,
+      beforeValue: __auditBefore,
+      afterValue: { 数量: count, 金额: amount }
     });
     res.json({ success: true, message: '销售漏斗数据更新成功' });
   } catch (error) {
@@ -115,6 +118,7 @@ router.post('/city-sales', requireSalesWriter, async (req, res) => {
       action: 'create',
       module: 'sales',
       targetName: `盟市销售数据"${name}"`,
+      afterValue: { 名称: name, 销售额: sales, 客户数: customers, 增长率: growthRate },
     });
     res.json({ success: true, message: '盟市销售数据添加成功' });
   } catch (error) {
@@ -140,6 +144,8 @@ router.put('/city-sales/:id', async (req, res) => {
       module: 'sales',
       targetName: `盟市销售数据"${cityName}"`,
       targetId: parseInt(id),
+      beforeValue: { 名称: old.length > 0 ? old[0].name : null },
+      afterValue: { 名称: name ?? null, 销售额: sales ?? null, 客户数: customers ?? null, 增长率: growthRate ?? null },
     });
     res.json({ success: true, message: '盟市销售数据更新成功' });
   } catch (error) {
@@ -161,6 +167,8 @@ router.delete('/city-sales/:id', requireSalesWriter, async (req, res) => {
       module: 'sales',
       targetName: `盟市销售数据"${cityName}"`,
       targetId: parseInt(id),
+      beforeValue: { 名称: rows.length > 0 ? rows[0].name : null },
+      afterValue: null,
     });
     res.json({ success: true, message: '盟市销售数据删除成功' });
   } catch (error) {
@@ -198,6 +206,7 @@ router.post('/county-sales', async (req, res) => {
       action: 'create',
       module: 'sales',
       targetName: `旗县销售数据"${name}"`,
+      afterValue: { 城市ID: cityId, 名称: name },
     });
     res.json({ success: true, message: '旗县销售数据添加成功' });
   } catch (error) {
@@ -211,6 +220,7 @@ router.put('/county-sales/:id', requireSalesWriter, async (req, res) => {
   const { name } = req.body;
   try {
     const { pool } = req.app.locals;
+    const __auditBefore = await getRecordBefore(pool, 'county_sales', id);
     if (name !== undefined) {
       await pool.execute('UPDATE county_sales SET name = ? WHERE id = ?', [name, id]);
     }
@@ -220,6 +230,8 @@ router.put('/county-sales/:id', requireSalesWriter, async (req, res) => {
       module: 'sales',
       targetName: `旗县"${name || id}"`,
       targetId: parseInt(id),
+      beforeValue: __auditBefore,
+      afterValue: { 名称: name ?? null },
     });
     res.json({ success: true, message: '旗县销售数据更新成功' });
   } catch (error) {
@@ -241,6 +253,8 @@ router.delete('/county-sales/:id', requireSalesWriter, async (req, res) => {
       module: 'sales',
       targetName: `旗县销售数据"${countyName}"`,
       targetId: parseInt(id),
+      beforeValue: { 名称: rows.length > 0 ? rows[0].name : null },
+      afterValue: null,
     });
     res.json({ success: true, message: '旗县销售数据删除成功' });
   } catch (error) {
@@ -276,7 +290,8 @@ router.post('/town-sales', async (req, res) => {
       action: 'create',
       module: 'sales',
       targetName: `乡镇销售(${name || ''})`,
-      detail: `添加乡镇销售数据: ${name || ''}, 负责人: ${manager || ''}`
+      detail: `添加乡镇销售数据: ${name || ''}, 负责人: ${manager || ''}`,
+      afterValue: { 旗县ID: countyId, 名称: name, 联系人: contactPerson, 联系电话: contactPhone, 负责人: manager, 意向: intention, 销售额: sales, 已成交: dealStatus }
     });
     res.json({ success: true, message: '乡镇销售数据添加成功' });
   } catch (error) {
@@ -306,6 +321,7 @@ router.put('/town-sales/:id', async (req, res) => {
     if (req.body.sales !== undefined) { updates.push('sales = ?'); values.push(sales); }
     if (updates.length === 0) return res.json({ success: true, message: '没有需要更新的字段' });
     values.push(id);
+    const __auditBefore = await getRecordBefore(pool, 'town_sales', id);
     await pool.execute(
       `UPDATE town_sales SET ${updates.join(', ')} WHERE id = ?`, values
     );
@@ -315,7 +331,9 @@ router.put('/town-sales/:id', async (req, res) => {
       action: 'update',
       module: 'sales',
       targetName: `乡镇销售(id=${id})`,
-      detail: `更新乡镇销售数据: ${updates.join(', ')}`
+      detail: `更新乡镇销售数据: ${updates.join(', ')}`,
+      beforeValue: __auditBefore,
+      afterValue: { 名称: name ?? null, 联系人: contactPerson ?? null, 负责人: manager ?? null, 意向: intention ?? null, 销售额: sales ?? null }
     });
     res.json({ success: true, message: '乡镇销售数据更新成功' });
   } catch (error) {
@@ -402,6 +420,7 @@ router.put('/town-sales/:id/stage', async (req, res) => {
   }
   try {
     const { pool } = req.app.locals;
+    const __auditBefore = await getRecordBefore(pool, 'town_sales', id);
     await pool.execute('UPDATE town_sales SET intention = ? WHERE id = ?', [intention, id]);
     // 审计：销售机会阶段变更
     await createOperationLog(pool, {
@@ -409,7 +428,9 @@ router.put('/town-sales/:id/stage', async (req, res) => {
       action: 'update',
       module: 'sales',
       targetName: `销售机会(id=${id})阶段`,
-      detail: `更新销售机会阶段为: ${intention}`
+      detail: `更新销售机会阶段为: ${intention}`,
+      beforeValue: __auditBefore,
+      afterValue: { 阶段: intention }
     });
     res.json({ success: true, message: '阶段已更新' });
   } catch (error) {

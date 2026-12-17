@@ -60,6 +60,7 @@
                 <div v-for="report in reports" :key="report.id" class="report-item">
                   <div class="report-meta-group">
                     <span class="report-date-label">{{ report.date || '' }}</span>
+                    <span v-if="normalizeReportType(report.reportType) !== 'monthly'" class="type-badge">{{ reportTypeLabel(report.reportType) }}</span>
                     <span v-if="report.status === 'draft'" class="draft-badge">草稿</span>
                     <span v-if="isAdmin || isGeneralManager" class="report-employee">{{ report.username || getEmployeeName(report.userId) }}</span>
                     <span class="report-time">{{ report.createdAt || '' }}</span>
@@ -150,20 +151,8 @@
             <el-form-item label="月报标题">
               <el-input v-model="editForm.title" placeholder="请输入标题" />
             </el-form-item>
-            <el-form-item label="一、本月工作总结">
-              <el-input v-model="editForm.summary" type="textarea" :rows="4" placeholder="本月完成的主要工作、任务及进展" />
-            </el-form-item>
-            <el-form-item label="二、工作亮点与成果">
-              <el-input v-model="editForm.highlights" type="textarea" :rows="3" placeholder="重点成果、关键数据、里程碑（可留空）" />
-            </el-form-item>
-            <el-form-item label="三、遇到的问题及处理">
-              <el-input v-model="editForm.problems" type="textarea" :rows="3" placeholder="遇到的困难、风险及处理办法（可留空）" />
-            </el-form-item>
-            <el-form-item label="四、下月工作计划">
-              <el-input v-model="editForm.nextPlan" type="textarea" :rows="4" placeholder="下月计划开展的重点工作" />
-            </el-form-item>
-            <el-form-item label="五、需协调支持事项">
-              <el-input v-model="editForm.coordination" type="textarea" :rows="2" placeholder="需上级或相关部门配合的事项（可留空）" />
+            <el-form-item v-for="sec in editSections" :key="sec.key" :label="sec.label">
+              <el-input v-model="editForm[sec.key]" type="textarea" :rows="sec.key === 'summary' || sec.key === 'nextPlan' ? 4 : 3" :placeholder="sec.placeholder" />
             </el-form-item>
             <el-form-item label="上传附件">
               <el-upload
@@ -299,7 +288,10 @@ import { ElMessage, ElMessageBox, ElImage } from 'element-plus'
 import { Plus, Delete, Document, Download, View } from '@element-plus/icons-vue'
 import { useButtonPermission } from '@/composables/usePermission'
 import { getMonthlyReports, getEmployees, updateMonthlyReport, getMonthlyReportLogs } from '../services/api'
-import { sectionsFromReport, buildContent, buildPlan, emptySections, nonEmptySections, autoReportTitle } from '../utils/monthlyReport'
+import {
+  sectionsFromReport, buildContent, buildPlan, emptySections, nonEmptySections,
+  REPORT_TYPES, normalizeReportType, sectionDefs, reportTitle, type ReportType
+} from '../utils/monthlyReport'
 import * as mammoth from 'mammoth'
 import DOMPurify from 'dompurify'
 
@@ -322,7 +314,10 @@ interface Report {
   employeeName?: string
   userId: number
   username?: string
+  reportType?: string
 }
+
+const reportTypeLabel = (v: unknown): string => REPORT_TYPES.find(t => t.value === normalizeReportType(v))?.label || '工作月报'
 
 interface Employee {
   id: number
@@ -388,14 +383,18 @@ const editForm = ref<{
   files: any[]
   userId: number
   date: string
+  reportType: ReportType
 }>({
   id: 0,
   title: '',
   ...emptySections(),
   files: [],
   userId: 0,
-  date: ''
+  date: '',
+  reportType: 'monthly'
 })
+// 编辑弹窗栏目按报告类型切换文案
+const editSections = computed(() => sectionDefs(editForm.value.reportType))
 
 // 预览相关状�?
 const previewVisible = ref(false)
@@ -482,7 +481,8 @@ const removeFileFromReport = async (report: Report, file: any) => {
         plan: report.plan || '',
         files: newFiles,
         userId: report.userId,
-        date: report.date
+        date: report.date,
+        reportType: report.reportType
       })
       if (response.success) {
         ElMessage.success('附件已撤回')
@@ -671,13 +671,15 @@ const editReport = (report: Report) => {
     status: 'success'
   }))
   
+  const rType = normalizeReportType(report.reportType)
   editForm.value = {
     id: report.id,
-    title: report.title || autoReportTitle(report.date || ''),
+    title: report.title || reportTitle(rType, report.date || ''),
     ...sectionsFromReport(report.content, report.plan),
     files: formattedFiles,
     userId: report.userId,
-    date: report.date
+    date: report.date,
+    reportType: rType
   }
   console.log('编辑表单文件数据:', editForm.value.files)
   dialogVisible.value = true
@@ -862,7 +864,8 @@ const saveEdit = async () => {
       plan: buildPlan(editForm.value),
       files: uploadedFiles,
       userId: editForm.value.userId,
-      date: editForm.value.date
+      date: editForm.value.date,
+      reportType: editForm.value.reportType
     }
     const response = await updateMonthlyReport(updateData)
     if (response.success) {
@@ -1198,6 +1201,15 @@ onMounted(async () => {
   font-size: 0.75rem;
   background: rgba(255, 193, 7, 0.2);
   border: 1px solid rgba(255, 193, 7, 0.5);
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+}
+
+.type-badge {
+  color: #7b3fa1;
+  font-size: 0.75rem;
+  background: rgba(123, 63, 161, 0.12);
+  border: 1px solid rgba(123, 63, 161, 0.4);
   padding: 0.1rem 0.4rem;
   border-radius: 4px;
 }

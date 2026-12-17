@@ -233,6 +233,8 @@ router.post('/distributed-records/:id/process', async (req, res) => {
       targetId: id,
       targetName: `下发记录ID: ${id}`,
       detail: `接收人 ${me} 处理下发记录 ID: ${id}`,
+      beforeValue: { 状态: record.status, 处理意见: record.processComment },
+      afterValue: { 状态: '已处理', 处理意见: processComment },
       ipAddress: req.ip
     });
     res.json({ success: true, message: '处理成功' });
@@ -294,6 +296,8 @@ router.put('/distributed-records/:id/read', async (req, res) => {
       targetId: id,
       targetName: `下发记录ID: ${id}`,
       detail: `标记下发记录已读状态: ${readVal === 1 ? '已读' : '未读'}`,
+      beforeValue: { 已读状态: record.read === 1 ? '已读' : '未读' },
+      afterValue: { 已读状态: readVal === 1 ? '已读' : '未读' },
       ipAddress: req.ip
     });
     res.json({ success: true, message: readVal === 1 ? '已标记为已读' : '已标记为未读' });
@@ -425,6 +429,7 @@ router.post('/distributed-records', async (req, res) => {
       targetId: result.insertId,
       targetName: `${applicationType}-${applicationId}`,
       detail: `创建下发记录: ${applicationType}(${applicationId}) -> ${targetUser}`,
+      afterValue: { 申请ID: applicationId, 申请类型: applicationType, 申请人: applicant, 下发人: distributedBy, 接收人: targetUser, 状态: status || '待处理' },
       ipAddress: req.ip
     });
 

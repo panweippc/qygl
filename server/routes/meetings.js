@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog, getOperator } from '../utils/audit.js';
+import { createNotification, createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
@@ -71,7 +71,7 @@ router.post('/meetings/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -101,7 +101,7 @@ router.post('/meetings/:id/return', async (req, res) => {
     await pool.execute('UPDATE meetings SET status = ?, result = ?, return_reason = ? WHERE id = ?', ['已退回', `${prevRet}${operator}:退回`, reason, id]);
     await appendReturnHistory(pool, 'meetings', id, operator, reason);
     await createNotification(pool, { userId: rec.organizer, title: '会议申请被退回', content: `您发起的会议"${rec.title || ''}"被${operator}退回，原因：${reason}`, type: 'approval' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回' } });
     await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -125,7 +125,7 @@ router.post('/meetings/:id/soft-delete', async (req, res) => {
       return res.status(400).json({ success: false, message: '仅「已撤回/草稿」状态可删除' });
     }
     await pool.execute('UPDATE meetings SET is_deleted = 1 WHERE id = ?', [id]);
-    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: '软删除（逻辑删除）' });
+    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'meeting', targetName: `会议"${rec.title || ''}"`, detail: '软删除（逻辑删除）', beforeValue: rec, afterValue: { is_deleted: 1 } });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除会议失败:', error);
@@ -172,7 +172,7 @@ router.post('/meetings', async (req, res) => {
     );
 
     await createNotification(pool, { userId: approver, title: '会议审批提醒', content: `${organizer} 发起了会议"${title}"，请审批`, type: 'approval' });
-    await createOperationLog(pool, { username: organizer, action: 'submit', module: 'meeting', targetName: `会议"${title}"`, detail: `提交给${approver}审批` });
+    await createOperationLog(pool, { username: organizer, action: 'submit', module: 'meeting', targetName: `会议"${title}"`, detail: `提交给${approver}审批`, afterValue: { 发起人: organizer, 会议标题: title, 会议日期: meetingDate, 会议时间: meetingTime, 地点: location, 审批人: approver, 状态: '待审批' } });
     await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: ins.insertId, actor: organizer, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
 
     res.json({ success: true, message: '会议创建成功', data: { id: ins.insertId, applicationCode } });
@@ -212,7 +212,7 @@ router.put('/meetings/:id', async (req, res) => {
       if (app) {
         await createNotification(pool, { userId: app.organizer, title: '会议已转发', content: `您发起的会议"${app.title}"已转发至总经理审批`, type: 'approval' });
         await createNotification(pool, { userId: forwardTo, title: '会议审批提醒', content: `${app.organizer} 发起的会议"${app.title}"已转发给您，请审批`, type: 'approval' });
-        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'meeting', targetName: `会议"${app.title}"`, detail: comment || '' });
+        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'meeting', targetName: `会议"${app.title}"`, detail: comment || '', beforeValue: current, afterValue: { 状态: app.status, 审批人: app.approver } });
         await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: 'forward', fromStatus: current?.status || '', toStatus: current?.status || '', targetUser: forwardTo, comment: comment || '' });
       }
     } else {
@@ -233,7 +233,7 @@ router.put('/meetings/:id', async (req, res) => {
       if (app) {
         const actionLabel = result === '批准' ? '已通过' : result === '拒绝' ? '被拒绝' : '已更新';
         await createNotification(pool, { userId: app.organizer, title: `会议审批${actionLabel}`, content: `您发起的会议"${app.title}"${actionLabel}`, type: 'approval' });
-        await createOperationLog(pool, { username: getOperator(req), action: result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update', module: 'meeting', targetName: `会议"${app.title}"`, detail: comment || '' });
+        await createOperationLog(pool, { username: getOperator(req), action: result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update', module: 'meeting', targetName: `会议"${app.title}"`, detail: comment || '', beforeValue: current, afterValue: { 状态: app.status, 审批结果: app.result } });
         const mtLogAction = result === '批准' ? 'approve' : result === '拒绝' ? 'reject' : 'update';
         await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: mtLogAction, fromStatus: current?.status || '', toStatus: status, comment: comment || '' });
       }
@@ -266,6 +266,7 @@ router.post('/meetings/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'meetings', id);
     const r = await resubmitApplication(pool, {
       table: 'meetings',
       id,
@@ -288,7 +289,9 @@ router.post('/meetings/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'meeting',
       targetName: `${operator}的会议申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore,
+      afterValue: { 状态: '待审批' }
     });
     await appendApprovalLog(pool, { applicationType: 'meeting', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: '审批中' });
     res.json({ success: true, message: r.message });

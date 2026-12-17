@@ -42,7 +42,8 @@ router.post('/project-categories', async (req, res) => {
       action: 'create',
       module: 'project',
       targetName: name,
-      detail: `添加项目: ${name}`
+      detail: `添加项目: ${name}`,
+      afterValue: { 名称: name, 分类: category, 负责人: manager || '', 链接: link || '' }
     });
     res.json({ success: true, message: '产品分类添加成功' });
   } catch (error) {
@@ -65,7 +66,8 @@ router.delete('/project-categories/:category', async (req, res) => {
       action: 'delete',
       module: 'project',
       targetName: category,
-      detail: `删除产品分类: ${category}`
+      detail: `删除产品分类: ${category}`,
+      beforeValue: { 分类名: category }, afterValue: null
     });
     res.json({ success: true, message: '产品分类删除成功' });
   } catch (error) {
@@ -106,7 +108,8 @@ router.put('/project-categories/update-type', async (req, res) => {
       action: 'update',
       module: 'project',
       targetName: newType,
-      detail: `项目类型更新: ${oldType} -> ${newType}${description !== undefined && description !== null ? ' (含详情)' : ''}`
+      detail: `项目类型更新: ${oldType} -> ${newType}${description !== undefined && description !== null ? ' (含详情)' : ''}`,
+      beforeValue: { 原类型: oldType }, afterValue: { 新类型: newType, 详情: description ?? null }
     });
     res.json({ success: true, message: '项目类型更新成功' });
   } catch (error) {
@@ -127,7 +130,8 @@ router.delete('/:id', async (req, res) => {
       action: 'delete',
       module: 'project',
       targetName: projectName,
-      detail: `删除项目: ${projectName}`
+      detail: `删除项目: ${projectName}`,
+      beforeValue: rows[0], afterValue: null
     });
     res.json({ success: true, message: '项目删除成功' });
   } catch (error) {
@@ -153,7 +157,8 @@ router.put('/project-categories/:id', async (req, res) => {
       action: 'update',
       module: 'project',
       targetName: name,
-      detail: `更新项目: ${name}`
+      detail: `更新项目: ${name}`,
+      beforeValue, afterValue: { 名称: name, 描述: description, 链接: link }
     });
     await logDataChange(pool, {
       module: 'project', username: getOperator(req), targetId: id, targetName: `项目: ${name}`,
@@ -282,7 +287,8 @@ router.post('/project-categories/projects', async (req, res) => {
       action: 'create',
       module: 'project',
       targetName: projectName,
-      detail: `添加分类项目(${categoryName}): ${projectName}`
+      detail: `添加分类项目(${categoryName}): ${projectName}`,
+      afterValue: { 项目名称: projectName, 分类名: categoryName, 负责人: owner, 状态: status || '未开始', 进度: safeProgress }
     });
     res.json({ success: true, data: { id: result.insertId } });
   } catch (error) {

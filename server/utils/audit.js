@@ -9,16 +9,32 @@ export async function createNotification(pool, { userId, title, content, type = 
   }
 }
 
-export async function createOperationLog(pool, { userId, username, action, module, targetId = null, targetName = null, detail = null, ipAddress = null, beforeValue = null, afterValue = null }) {
+export async function createOperationLog(pool, { userId, username, action, module, categoryId = null, targetId = null, targetName = null, detail = null, ipAddress = null, beforeValue = null, afterValue = null }) {
   try {
     // 变更前后值仅记录关键字段，避免超长；转成 JSON 字符串存储
     const serialize = (v) => {
       if (v === null || v === undefined) return null;
       try { return typeof v === 'string' ? v : JSON.stringify(v); } catch (e) { return String(v); }
     };
+    // categoryId 列由 v1.2.127 迁移加入；老库未迁移时该列不存在，
+    // 退回不带该列的写入，避免影响其它模块的审计留痕。
+    const cols = 'userId, username, action, module, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt';
+    const vals = [userId || '', username || '', action, module, targetId, targetName, detail, serialize(beforeValue), serialize(afterValue), ipAddress || ''];
+    if (categoryId !== null && categoryId !== undefined) {
+      const [[hasCol]] = await pool.query(
+        "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'operation_logs' AND column_name = 'categoryId'"
+      );
+      if (hasCol?.n) {
+        await pool.execute(
+          `INSERT INTO operation_logs (userId, username, action, module, categoryId, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+          [vals[0], vals[1], vals[2], vals[3], categoryId, ...vals.slice(4)]
+        );
+        return;
+      }
+    }
     await pool.execute(
-      'INSERT INTO operation_logs (userId, username, action, module, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
-      [userId || '', username || '', action, module, targetId, targetName, detail, serialize(beforeValue), serialize(afterValue), ipAddress || '']
+      `INSERT INTO operation_logs (${cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      vals
     );
   } catch (error) {
     console.error('创建操作日志失败:', error.message);

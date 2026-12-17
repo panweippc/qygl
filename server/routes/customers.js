@@ -192,7 +192,8 @@ router.post('/customers', async (req, res) => {
       action: 'create',
       module: 'customer',
       targetName: `客户: ${name}`,
-      detail: `新增客户: ${name}`
+      detail: `新增客户: ${name}`,
+      afterValue: { 客户名称: name, 联系人: contact ?? null, 电话: phone ?? null, 状态: status ?? null, 负责人: own, 公私海: ps }
     });
     res.json({ success: true, message: '客户添加成功', id: result.insertId });
   } catch (error) {
@@ -286,7 +287,9 @@ router.delete('/customers/:id', async (req, res) => {
       action: 'delete',
       module: 'customer',
       targetName: `客户: ${rows[0].name}`,
-      detail: `软删除客户: ${rows[0].name} (ID: ${id})`
+      detail: `软删除客户: ${rows[0].name} (ID: ${id})`,
+      beforeValue: { 客户名称: rows[0].name, 负责人: rows[0].owner },
+      afterValue: null
     });
     res.json({ success: true, message: '客户删除成功' });
   } catch (error) {
@@ -315,7 +318,9 @@ router.post('/customers/:id/archive', async (req, res) => {
     await applyLifecycleTransition(pool, { id, fromStatus: rows[0].status || '', toStatus: LIFECYCLE.ARCHIVED, reason, operator: getOperator(req), source: '手动放弃' });
     await createOperationLog(pool, {
       username: getOperator(req), action: 'archive', module: 'customer',
-      targetName: `客户: ${rows[0].name}`, detail: `放弃跟进客户 ${rows[0].name}，原因：${String(reason || '未填写').slice(0, 200)}`
+      targetName: `客户: ${rows[0].name}`, detail: `放弃跟进客户 ${rows[0].name}，原因：${String(reason || '未填写').slice(0, 200)}`,
+      beforeValue: { 客户名称: rows[0].name, 状态: rows[0].status, 公私海: rows[0].pool_status, 负责人: rows[0].owner },
+      afterValue: { 状态: LIFECYCLE.ARCHIVED }
     });
     res.json({ success: true, message: '已放弃跟进，客户已释放到公海' });
   } catch (error) {
@@ -342,7 +347,9 @@ router.post('/customers/:id/reactivate', async (req, res) => {
     }
     await createOperationLog(pool, {
       username: getOperator(req), action: 'reactivate', module: 'customer',
-      targetName: `客户: ${rows[0].name}`, detail: `重新跟进客户 ${rows[0].name}，状态恢复为跟进中`
+      targetName: `客户: ${rows[0].name}`, detail: `重新跟进客户 ${rows[0].name}，状态恢复为跟进中`,
+      beforeValue: { 客户名称: rows[0].name, 状态: rows[0].status },
+      afterValue: { 状态: LIFECYCLE.ACTIVE, 下次跟进时间: next_followup_at ?? null }
     });
     res.json({ success: true, message: '已重新跟进，状态恢复为跟进中' });
   } catch (error) {
@@ -378,7 +385,7 @@ router.post('/customers/:id/claim', async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ success: false, message: '客户不存在' });
     if (rows[0].pool_status === 'private') return res.status(400).json({ success: false, message: '该客户已在私海' });
     await pool.execute("UPDATE customers SET pool_status = 'private', owner = ?, followup_reminded = 0 WHERE id = ?", [user, id]);
-    await createOperationLog(pool, { username: getOperator(req), action: 'claim', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `${user} 认领客户 ${rows[0].name}` });
+    await createOperationLog(pool, { username: getOperator(req), action: 'claim', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `${user} 认领客户 ${rows[0].name}`, beforeValue: { 客户名称: rows[0].name, 公私海: rows[0].pool_status, 负责人: rows[0].owner }, afterValue: { 公私海: 'private', 负责人: user } });
     res.json({ success: true, message: '认领成功' });
   } catch (error) {
     res.status(500).json({ success: false, message: '认领失败' });
@@ -397,7 +404,7 @@ router.post('/customers/:id/release', async (req, res) => {
     if (rows[0].pool_status !== 'private') return res.status(400).json({ success: false, message: '该客户已在公海' });
     if (rows[0].owner !== user) return res.status(403).json({ success: false, message: '你没有该权限' });
     await pool.execute("UPDATE customers SET pool_status = 'public', owner = '' WHERE id = ?", [id]);
-    await createOperationLog(pool, { username: getOperator(req), action: 'release', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `${user} 释放客户 ${rows[0].name} 到公海` });
+    await createOperationLog(pool, { username: getOperator(req), action: 'release', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `${user} 释放客户 ${rows[0].name} 到公海`, beforeValue: { 客户名称: rows[0].name, 公私海: rows[0].pool_status, 负责人: rows[0].owner }, afterValue: { 公私海: 'public', 负责人: '' } });
     res.json({ success: true, message: '已释放到公海' });
   } catch (error) {
     res.status(500).json({ success: false, message: '释放失败' });
@@ -416,7 +423,7 @@ router.post('/customers/:id/assign', async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ success: false, message: '客户不存在' });
     if (rows[0].pool_status !== 'public') return res.status(400).json({ success: false, message: '请先由负责人释放到公海' });
     await pool.execute("UPDATE customers SET owner = ?, pool_status = 'private', followup_reminded = 0 WHERE id = ?", [String(owner).trim(), id]);
-    await createOperationLog(pool, { username: getOperator(req), action: 'assign', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `分配给 ${owner}` });
+    await createOperationLog(pool, { username: getOperator(req), action: 'assign', module: 'customer', targetName: `客户: ${rows[0].name}`, detail: `分配给 ${owner}`, beforeValue: { 客户名称: rows[0].name, 公私海: rows[0].pool_status }, afterValue: { 负责人: String(owner).trim(), 公私海: 'private' } });
     res.json({ success: true, message: '分配成功' });
   } catch (error) {
     res.status(500).json({ success: false, message: '分配失败' });
@@ -722,6 +729,7 @@ router.post('/customers/:id/create-project', async (req, res) => {
         userId: req.user?.id || null, username: operator, action: 'create', module: 'customer',
         targetId: id, targetName: name,
         detail: `从客户管理创建大项目进展(id=${r.insertId})，带出拜访记录 ${visits.length} 条`,
+        afterValue: { 客户名称: name, 客户ID: id, 项目ID: r.insertId, 带出拜访记录数: visits.length },
         ipAddress: req.ip || null
       });
     } catch (e) { console.error('创建大项目进展写审计日志失败:', e.message); }

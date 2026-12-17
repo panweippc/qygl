@@ -1,5 +1,5 @@
 import express from 'express';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { requireRole } from '../middleware/auth.js';
 import verifyAdminPassword from '../middleware/verifyAdminPassword.js';
 const router = express.Router();
@@ -58,7 +58,7 @@ router.post('/roles', requireRole(...ADMIN_ROLES), verifyAdminPassword, async (r
       [name, code, description || '', status || '启用', now, now]
     );
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'system', targetId: result.insertId, targetName: name, detail: `创建角色: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'system', targetId: result.insertId, targetName: name, detail: `创建角色: ${name}`, afterValue: { 角色名称: name, 编码: code, 描述: description || '', 状态: status || '启用' }, ipAddress: req.ip });
     res.json({ success: true, message: '角色创建成功', data: { id: result.insertId } });
   } catch (error) {
     console.error('创建角色失败:', error);
@@ -90,6 +90,7 @@ router.put('/roles/:id', requireRole(...ADMIN_ROLES), async (req, res) => {
       );
     }
 
+    const __auditBefore = await getRecordBefore(pool, 'roles', id);
     await pool.execute(
       'UPDATE roles SET name = ?, code = ?, description = ?, status = ?, updatedAt = ? WHERE id = ?',
       [name, code, description || '', newStatus, now, id]
@@ -98,7 +99,7 @@ router.put('/roles/:id', requireRole(...ADMIN_ROLES), async (req, res) => {
     if (wasEnabled && nowDisabled) {
       createOperationLog(pool, { userId: null, username: operator, action: 'disable_role', module: 'system', targetId: id, targetName: name, detail: `禁用角色「${name}」，该角色下所有用户的登录会话已强制失效`, ipAddress: req.ip });
     } else {
-      createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: id, targetName: name, detail: `更新角色: ${name}`, ipAddress: req.ip });
+      createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: id, targetName: name, detail: `更新角色: ${name}`, beforeValue: __auditBefore, afterValue: { 角色名称: name, 编码: code, 描述: description || '', 状态: newStatus }, ipAddress: req.ip });
     }
     res.json({ success: true, message: '角色更新成功' });
   } catch (error) {
@@ -117,6 +118,7 @@ router.delete('/roles/:id', requireRole(...ADMIN_ROLES), verifyAdminPassword, as
 
     console.log(`开始删除角色 ID: ${id}`);
 
+    const __auditBefore = await getRecordBefore(pool, 'roles', id);
     const [permResult] = await connection.execute('DELETE FROM role_permissions WHERE roleId = ?', [id]);
     console.log(`删除权限记录: ${permResult.affectedRows} 条`);
 
@@ -126,7 +128,7 @@ router.delete('/roles/:id', requireRole(...ADMIN_ROLES), verifyAdminPassword, as
     await connection.commit();
     console.log('事务提交成功');
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'delete', module: 'system', targetId: id, targetName: `角色ID: ${id}`, detail: `删除角色 ID: ${id}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'delete', module: 'system', targetId: id, targetName: `角色ID: ${id}`, detail: `删除角色 ID: ${id}`, beforeValue: __auditBefore, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '角色删除成功' });
   } catch (error) {
     await connection.rollback();
@@ -190,7 +192,7 @@ router.post('/menus', requireRole(...ADMIN_ROLES), async (req, res) => {
       [parentId || 0, name, path, component || '', icon || '', sort || 0, status || '启用', now, now]
     );
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'system', targetId: result.insertId, targetName: name, detail: `创建菜单: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'system', targetId: result.insertId, targetName: name, detail: `创建菜单: ${name}`, afterValue: { 菜单名称: name, 路径: path, 组件: component || '', 父菜单ID: parentId || 0, 状态: status || '启用' }, ipAddress: req.ip });
     res.json({ success: true, message: '菜单创建成功', data: { id: result.insertId } });
   } catch (error) {
     console.error('创建菜单失败:', error);
@@ -205,12 +207,13 @@ router.put('/menus/:id', requireRole(...ADMIN_ROLES), async (req, res) => {
   const { parentId, name, path, component, icon, sort, status } = req.body;
   try {
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const __auditBefore = await getRecordBefore(pool, 'menus', id);
     await pool.execute(
       'UPDATE menus SET parentId = ?, name = ?, path = ?, component = ?, icon = ?, sort = ?, status = ?, updatedAt = ? WHERE id = ?',
       [parentId || 0, name, path, component || '', icon || '', sort || 0, status || '启用', now, id]
     );
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: id, targetName: name, detail: `更新菜单: ${name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: id, targetName: name, detail: `更新菜单: ${name}`, beforeValue: __auditBefore, afterValue: { 菜单名称: name, 路径: path, 组件: component || '', 父菜单ID: parentId || 0, 状态: status || '启用' }, ipAddress: req.ip });
     res.json({ success: true, message: '菜单更新成功' });
   } catch (error) {
     console.error('更新菜单失败:', error);
@@ -223,10 +226,11 @@ router.delete('/menus/:id', requireRole(...ADMIN_ROLES), verifyAdminPassword, as
   const { pool } = req.app.locals;
   const { id } = req.params;
   try {
+    const __auditBefore = await getRecordBefore(pool, 'menus', id);
     await pool.execute('DELETE FROM menus WHERE parentId = ?', [id]);
     await pool.execute('DELETE FROM menus WHERE id = ?', [id]);
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'delete', module: 'system', targetId: id, targetName: `菜单ID: ${id}`, detail: `删除菜单 ID: ${id}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'delete', module: 'system', targetId: id, targetName: `菜单ID: ${id}`, detail: `删除菜单 ID: ${id}`, beforeValue: __auditBefore, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '菜单删除成功' });
   } catch (error) {
     console.error('删除菜单失败:', error);
@@ -279,6 +283,8 @@ router.post('/roles/:roleId/button-permissions', requireRole(...ADMIN_ROLES), ve
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    const [__auditBeforeRows] = await connection.execute('SELECT menuId, buttonKey FROM role_button_permissions WHERE roleId = ?', [roleId]);
+    const __auditBefore = __auditBeforeRows.length > 0 ? __auditBeforeRows : null;
     await connection.execute('DELETE FROM role_button_permissions WHERE roleId = ?', [roleId]);
 
     if (permissions && typeof permissions === 'object') {
@@ -299,7 +305,7 @@ router.post('/roles/:roleId/button-permissions', requireRole(...ADMIN_ROLES), ve
 
     await connection.commit();
     const btnOperator = getOperator(req);
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: btnOperator, action: 'update', module: 'system', targetId: roleId, targetName: `角色ID: ${roleId}`, detail: `分配按钮权限`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: btnOperator, action: 'update', module: 'system', targetId: roleId, targetName: `角色ID: ${roleId}`, detail: `分配按钮权限`, beforeValue: __auditBefore, afterValue: permissions && typeof permissions === 'object' ? permissions : null, ipAddress: req.ip });
     res.json({ success: true, message: '按钮权限分配成功' });
   } catch (error) {
     await connection.rollback();
@@ -322,6 +328,8 @@ router.post('/roles/:roleId/permissions', requireRole(...ADMIN_ROLES), async (re
 
     await connection.beginTransaction();
 
+    const [__auditBeforeRows] = await connection.execute('SELECT menuId FROM role_permissions WHERE roleId = ?', [roleId]);
+    const __auditBefore = __auditBeforeRows.length > 0 ? __auditBeforeRows : null;
     const [delResult] = await connection.execute('DELETE FROM role_permissions WHERE roleId = ?', [roleId]);
     console.log(`[权限保存] 删除角色 ${roleId} 的旧权限: ${delResult.affectedRows} 条`);
 
@@ -342,7 +350,7 @@ router.post('/roles/:roleId/permissions', requireRole(...ADMIN_ROLES), async (re
     console.log(`[权限保存] 保存完成，角色 ${roleId} 现有 ${verify[0].cnt} 条权限`);
     
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: roleId, targetName: `角色ID: ${roleId}`, detail: `分配角色权限`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'system', targetId: roleId, targetName: `角色ID: ${roleId}`, detail: `分配角色权限`, beforeValue: __auditBefore, afterValue: menuIds && menuIds.length > 0 ? menuIds : null, ipAddress: req.ip });
     res.json({ success: true, message: '权限分配成功' });
   } catch (error) {
     await connection.rollback();

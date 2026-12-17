@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog, getOperator } from '../utils/audit.js';
+import { createNotification, createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
@@ -91,7 +91,7 @@ router.post('/entertainment-expenses/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -121,7 +121,7 @@ router.post('/entertainment-expenses/:id/return', async (req, res) => {
     await pool.execute('UPDATE entertainment_expenses SET status = ?, result = ?, return_reason = ? WHERE id = ?', ['已退回', `${prevRet}${operator}:退回`, reason, id]);
     await appendReturnHistory(pool, 'entertainment_expenses', id, operator, reason);
     await createNotification(pool, { userId: rec.applicant, title: '招待费申请被退回', content: `您的${rec.expenseType || ''}招待费被${operator}退回，原因：${reason}`, type: 'approval' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回' } });
     await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -145,7 +145,7 @@ router.post('/entertainment-expenses/:id/soft-delete', async (req, res) => {
       return res.status(400).json({ success: false, message: '仅「已撤回/草稿」状态可删除' });
     }
     await pool.execute('UPDATE entertainment_expenses SET is_deleted = 1 WHERE id = ?', [id]);
-    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: '软删除（逻辑删除）' });
+    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'entertainment', targetName: `${rec.expenseType || ''}招待`, detail: '软删除（逻辑删除）', beforeValue: rec, afterValue: { is_deleted: 1 } });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除招待费失败:', error);
@@ -198,7 +198,7 @@ router.post('/entertainment-expenses', async (req, res) => {
       [applicationCode, applicant, guestName, guestUnit || '', location || '', guestCount || 1, expenseType, safeAmount, expenseDate, purpose, approver, attachments || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
     await createNotification(pool, { userId: approver, title: '业务招待费审批提醒', content: `${applicant} 提交了${safeAmount}元的${expenseType}招待申请，请审批`, type: 'approval' });
-    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'entertainment', targetName: `${expenseType}招待(${safeAmount}元)`, detail: `提交给${approver}审批` });
+    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'entertainment', targetName: `${expenseType}招待(${safeAmount}元)`, detail: `提交给${approver}审批`, afterValue: { 申请人: applicant, 招待对象: guestName, 招待单位: guestUnit, 招待类型: expenseType, 金额: safeAmount, 招待日期: expenseDate, 审批人: approver, 状态: '审批中' } });
     await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
     res.json({ success: true, message: '业务招待费申请提交成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
@@ -240,7 +240,7 @@ router.put('/entertainment-expenses/:id', async (req, res) => {
       if (app) {
         await createNotification(pool, { userId: app.applicant, title: '招待费已转发', content: `您的业务招待费申请已转发至总经理审批`, type: 'approval' });
         await createNotification(pool, { userId: forwardTo, title: '招待费审批提醒', content: `${app.applicant} 的业务招待费申请已转发给您，请审批`, type: 'approval' });
-        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'entertainment', targetName: `${app.applicant}的业务招待费`, detail: comment || '' });
+        await createOperationLog(pool, { username: getOperator(req), action: 'forward', module: 'entertainment', targetName: `${app.applicant}的业务招待费`, detail: comment || '', beforeValue: current, afterValue: { 状态: app.status, 审批人: app.approver } });
         await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: id, actor: getOperator(req), actorRole: '审批人', action: 'forward', fromStatus: current?.status || '', toStatus: current?.status || '', targetUser: forwardTo, comment: comment || '' });
       }
     } else {
@@ -275,6 +275,7 @@ router.post('/entertainment-expenses/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'entertainment_expenses', id);
     const r = await resubmitApplication(pool, {
       table: 'entertainment_expenses',
       id,
@@ -297,7 +298,9 @@ router.post('/entertainment-expenses/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'entertainment',
       targetName: `${operator}的招待费申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore,
+      afterValue: { 状态: '审批中' }
     });
     await appendApprovalLog(pool, { applicationType: 'entertainment', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: '审批中' });
     res.json({ success: true, message: r.message });

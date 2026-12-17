@@ -26,14 +26,22 @@
             月报
           </h2>
           
-          <!-- 月份选择 -->
-          <div class="month-selector">
-            <el-select v-model="selectedMonth" placeholder="选择月份" class="month-select">
+          <!-- 报告类型 + 周期选择 -->
+          <div class="month-selector selector-row">
+            <el-select v-model="selectedType" placeholder="报告类型" class="type-select">
               <el-option
-                v-for="month in availableMonths"
-                :key="month.value"
-                :label="month.label"
-                :value="month.value"
+                v-for="t in REPORT_TYPES"
+                :key="t.value"
+                :label="t.label"
+                :value="t.value"
+              />
+            </el-select>
+            <el-select v-model="selectedPeriod" :placeholder="selectedType === 'monthly' ? '选择月份' : '选择年份'" class="month-select">
+              <el-option
+                v-for="p in periodOptions"
+                :key="p.value"
+                :label="p.label"
+                :value="p.value"
               />
             </el-select>
           </div>
@@ -49,14 +57,14 @@
               <table class="monthly-report-table">
                 <thead>
                   <tr>
-                    <th>月报信息</th>
+                    <th>{{ typeLabel }}信息</th>
                     <th>{{ currentUser.name }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td class="table-label">月报标题</td>
-                    <td class="auto-title">{{ autoTitle || '请先选择月份' }}</td>
+                    <td class="table-label">{{ typeLabel }}标题</td>
+                    <td class="auto-title">{{ autoTitle || '请先选择周期' }}</td>
                   </tr>
                   <tr v-for="field in fillFields" :key="field.key">
                     <td class="table-label">{{ field.label }}</td>
@@ -108,7 +116,7 @@
                 暂存
               </el-button>
               <el-button type="primary" @click="submitReports" :loading="loading" :disabled="loading" class="submit-btn">
-                提交月报
+                提交{{ typeLabel }}
               </el-button>
             </div>
           </div>
@@ -180,7 +188,11 @@ import { useRouter } from 'vue-router'
 import { Plus, Delete, Document, Picture } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getMonthlyReports, addMonthlyReport, updateMonthlyReport, getEmployees } from '../services/api'
-import { buildContent, buildPlan, emptySections, autoReportTitle, sectionsFromReport } from '../utils/monthlyReport'
+import {
+  buildContent, buildPlan, emptySections, sectionsFromReport,
+  REPORT_TYPES, normalizeReportType, sectionDefs, reportTitle, availableYears,
+  type ReportType, type SectionDef
+} from '../utils/monthlyReport'
 
 const router = useRouter()
 
@@ -225,9 +237,16 @@ const employees = ref<Employee[]>([])
 const reports = ref<Report[]>([])
 const loading = ref(false)
 
-// 月份选择相关，默认选中当前月份，可切换其他月份补交
+// 报告类型 + 周期选择：默认工作月报+当前月份；年中/年终按年份
 const currentMonth = `${new Date().getFullYear()}年${new Date().getMonth() + 1}月`
-const selectedMonth = ref<string>(currentMonth)
+const currentYear = `${new Date().getFullYear()}年`
+const selectedType = ref<ReportType>('monthly')
+const selectedPeriod = ref<string>(currentMonth)
+// 兼容旧代码里对 selectedMonth 的引用（去重/草稿恢复等），统一指向当前周期
+const selectedMonth = computed({
+  get: () => selectedPeriod.value,
+  set: (v: string) => { selectedPeriod.value = v }
+})
 
 // 当前用户信息
 const currentUser = ref<{
@@ -256,13 +275,9 @@ const currentReport = ref<EmployeeReport>({
 
 // 月报栏目全屏编辑：表格只显示摘要，点编辑才展开大输入框
 type FillKey = 'summary' | 'highlights' | 'problems' | 'nextPlan' | 'coordination'
-const fillFields: { key: FillKey; label: string; title: string; placeholder: string }[] = [
-  { key: 'summary', label: '一、本月工作总结', title: '一、本月工作总结', placeholder: '本月完成的主要工作、任务及进展' },
-  { key: 'highlights', label: '二、工作亮点与成果', title: '二、工作亮点与成果', placeholder: '重点成果、关键数据、里程碑（可留空）' },
-  { key: 'problems', label: '三、遇到的问题及处理', title: '三、遇到的问题及处理', placeholder: '遇到的困难、风险及处理办法（可留空）' },
-  { key: 'nextPlan', label: '四、下月工作计划', title: '四、下月工作计划', placeholder: '下月计划开展的重点工作' },
-  { key: 'coordination', label: '五、需协调支持事项', title: '五、需协调支持事项', placeholder: '需上级或相关部门配合的事项（可留空）' }
-]
+// 5 栏随报告类型切换文案（键名固定，存储层兼容历史数据）
+const fillFields = computed<SectionDef[]>(() => sectionDefs(selectedType.value))
+const typeLabel = computed(() => REPORT_TYPES.find(t => t.value === selectedType.value)?.label || '工作月报')
 const fieldDialogVisible = ref(false)
 const activeField = ref<FillKey>('summary')
 const draftText = ref('')
@@ -307,11 +322,13 @@ const insertPhrase = (text: string) => {
 }
 
 // 计算属性：自动生成的月报标题
-const autoTitle = computed(() => autoReportTitle(selectedMonth.value))
+const autoTitle = computed(() => reportTitle(selectedType.value, selectedPeriod.value))
 
-// 计算属性：可用的月份选项
-const availableMonths = computed(() => {
-  // 生成全年的月份选项
+// 周期选项：工作月报=当年12个月；年中/年终=前后若干年份
+const periodOptions = computed(() => {
+  if (selectedType.value !== 'monthly') {
+    return availableYears().map(y => ({ label: y, value: y }))
+  }
   const months = []
   const year = new Date().getFullYear()
   
@@ -327,17 +344,21 @@ const availableMonths = computed(() => {
   return months
 })
 
-// 填报提醒：当月无提交时提示填报；已有暂存草稿时提示；已提交则不显示
+// 填报提醒：按「当前类型+周期」判断，无提交时提示；已有暂存草稿时提示；已提交则不显示
 const reminderInfo = computed(() => {
-  const month = selectedMonth.value
-  if (!month) return { show: false, text: '' }
-  const monthReports = reports.value.filter((r: any) => r.date === month)
-  const hasSubmitted = monthReports.some((r: any) => r.status === 'submitted')
+  const period = selectedPeriod.value
+  const type = selectedType.value
+  if (!period) return { show: false, text: '' }
+  const periodReports = reports.value.filter(
+    (r: any) => r.date === period && normalizeReportType(r.reportType) === type
+  )
+  const hasSubmitted = periodReports.some((r: any) => r.status === 'submitted')
   if (hasSubmitted) return { show: false, text: '' }
-  const hasDraft = monthReports.some((r: any) => r.status === 'draft')
+  const hasDraft = periodReports.some((r: any) => r.status === 'draft')
+  const label = typeLabel.value
   return {
     show: true,
-    text: hasDraft ? '当前已有暂存文件' : `您 ${month} 月报尚未提交，请按时填报`
+    text: hasDraft ? '当前已有暂存文件' : `您 ${period} ${label}尚未提交，请按时填报`
   }
 })
 
@@ -499,8 +520,8 @@ const submitReports = async () => {
     const plan = buildPlan(currentReport.value)
     const hasContent = !!(content || plan || currentReport.value.files.length > 0)
 
-    if (!selectedMonth.value) {
-      ElMessage.warning('请先选择月份')
+    if (!selectedPeriod.value) {
+      ElMessage.warning(selectedType.value === 'monthly' ? '请先选择月份' : '请先选择年份')
       return
     }
 
@@ -516,7 +537,8 @@ const submitReports = async () => {
           plan,
           files: processedFiles,
           userId: currentUserId,
-          date: selectedMonth.value
+          date: selectedPeriod.value,
+          reportType: selectedType.value
         });
 
         const payload = {
@@ -525,13 +547,16 @@ const submitReports = async () => {
           plan,
           files: processedFiles,
           userId: currentUserId,
-          date: selectedMonth.value,
-          status: 'submitted'
+          date: selectedPeriod.value,
+          status: 'submitted',
+          reportType: selectedType.value
         };
-        // 同月去重：优先转正已有草稿，其次更新已提交记录；都不存在才新增。
-        // 与后端 POST 幂等护栏双保险，避免重复提交产生内容相同的两条月报
+        // 同类型同周期去重：优先转正已有草稿，其次更新已提交记录；都不存在才新增。
+        // 与后端 POST 幂等护栏双保险，避免重复提交产生内容相同的两条记录
         const ownMonthReports = reports.value.filter(
-          (r: any) => r.date === selectedMonth.value && String(r.userId) === String(currentUserId)
+          (r: any) => r.date === selectedPeriod.value
+            && normalizeReportType(r.reportType) === selectedType.value
+            && String(r.userId) === String(currentUserId)
         )
         const target = ownMonthReports.find((r: any) => r.status === 'submitted')
           || ownMonthReports.find((r: any) => r.status === 'draft')
@@ -541,9 +566,9 @@ const submitReports = async () => {
           try {
             await ElMessageBox.confirm(
               isSubmitted
-                ? `${selectedMonth.value} 已有已提交的月报，本次提交将覆盖原有月报内容，是否继续？`
-                : `${selectedMonth.value} 已有暂存的月报草稿，本次提交将用当前内容覆盖该草稿并转为已提交，是否继续？`,
-              '确认覆盖月报',
+                ? `${selectedPeriod.value} 已有已提交的${typeLabel.value}，本次提交将覆盖原有内容，是否继续？`
+                : `${selectedPeriod.value} 已有暂存的${typeLabel.value}草稿，本次提交将用当前内容覆盖该草稿并转为已提交，是否继续？`,
+              `确认覆盖${typeLabel.value}`,
               { confirmButtonText: '覆盖提交', cancelButtonText: '取消', type: 'warning' }
             )
           } catch {
@@ -583,11 +608,11 @@ const navigateToHistory = () => {
   router.push('/monthly-report-history')
 }
 
-// 暂存草稿：按月+用户维度保存，已存在草稿则更新
+// 暂存草稿：按类型+周期+用户维度保存，已存在草稿则更新
 const saveDraft = async () => {
-  const month = selectedMonth.value
+  const month = selectedPeriod.value
   if (!month) {
-    ElMessage.warning('请先选择月份')
+    ElMessage.warning(selectedType.value === 'monthly' ? '请先选择月份' : '请先选择年份')
     return
   }
   loading.value = true
@@ -599,23 +624,26 @@ const saveDraft = async () => {
     const content = buildContent(currentReport.value)
     const plan = buildPlan(currentReport.value)
     const payload = {
-      title: autoTitle.value || `${month}工作月报(草稿)`,
+      title: autoTitle.value || `${month}${typeLabel.value}(草稿)`,
       content,
       plan,
       files: processedFiles,
       userId: currentUserId,
       date: month,
-      status: 'draft'
+      status: 'draft',
+      reportType: selectedType.value
     }
     const existingDraft = reports.value.find(
-      (r: any) => r.date === month && r.status === 'draft' && String(r.userId) === String(currentUserId)
+      (r: any) => r.date === month && normalizeReportType(r.reportType) === selectedType.value
+        && r.status === 'draft' && String(r.userId) === String(currentUserId)
     )
-    // 已提交的月份不允许另存草稿（与后端护栏一致），防止草稿覆盖已提交记录
+    // 已提交的周期不允许另存草稿（与后端护栏一致），防止草稿覆盖已提交记录
     const existingSubmitted = reports.value.find(
-      (r: any) => r.date === month && r.status === 'submitted' && String(r.userId) === String(currentUserId)
+      (r: any) => r.date === month && normalizeReportType(r.reportType) === selectedType.value
+        && r.status === 'submitted' && String(r.userId) === String(currentUserId)
     )
     if (!existingDraft && existingSubmitted) {
-      ElMessage.warning('本月月报已提交，不能另存草稿')
+      ElMessage.warning(`本期${typeLabel.value}已提交，不能另存草稿`)
       return
     }
     const response = existingDraft
@@ -635,28 +663,34 @@ const saveDraft = async () => {
   }
 }
 
-// 草稿恢复：进入页面或切换月份时，若该月存在草稿则回填表单并提示
+// 草稿恢复：进入页面或切换类型/周期时，若存在对应草稿则回填表单并提示
 const recoverDraft = () => {
-  const month = selectedMonth.value
+  const month = selectedPeriod.value
   if (!month) return
   const currentUserId = getCurrentUserId()
   const draft = reports.value.find(
-    (r: any) => r.date === month && r.status === 'draft' && String(r.userId) === String(currentUserId)
+    (r: any) => r.date === month && normalizeReportType(r.reportType) === selectedType.value
+      && r.status === 'draft' && String(r.userId) === String(currentUserId)
   )
   if (draft) {
     currentReport.value = {
       ...sectionsFromReport(draft.content || '', draft.plan || ''),
       files: Array.isArray(draft.files) ? draft.files : []
     }
-    ElMessage.info(`已恢复 ${month} 草稿`)
+    ElMessage.info(`已恢复 ${month} ${typeLabel.value}草稿`)
   } else {
     // 该月无草稿时必须清空表单，否则切换月份会把上一个月填写的内容带到本月（串月）
     currentReport.value = { ...emptySections(), files: [] }
   }
 }
 
-// 切换月份时尝试恢复该月草稿
-watch(selectedMonth, () => {
+// 切换报告类型：设置合适周期的默认值（工作月报→当前月，年中/年终→当前年）
+// 周期变化会触发下方 watch 恢复对应草稿，此处不重复调用
+watch(selectedType, (t) => {
+  selectedPeriod.value = t === 'monthly' ? currentMonth : currentYear
+})
+// 切换周期时尝试恢复对应草稿
+watch(selectedPeriod, () => {
   recoverDraft()
 })
 </script>
@@ -894,6 +928,17 @@ watch(selectedMonth, () => {
 
 .month-selector {
   margin-bottom: 1.5rem;
+}
+
+.selector-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.type-select {
+  width: 150px;
 }
 
 .month-select {

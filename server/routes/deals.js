@@ -80,6 +80,7 @@ router.post('/closing-projects', async (req, res) => {
       action: 'create',
       module: 'deal',
       targetName: `成交项目"${name}"`,
+      afterValue: { 项目名称: name, 状态: status ?? '进行中', 金额: price ?? null, 客户ID: customerId ?? null },
     });
     res.json({ success: true, message: '成交项目添加成功' });
   } catch (error) {
@@ -143,6 +144,8 @@ router.delete('/closing-projects/:id', async (req, res) => {
       module: 'deal',
       targetName: `成交项目"${projectName}"`,
       targetId: parseInt(id),
+      beforeValue: { 项目名称: rows[0].name },
+      afterValue: null,
     });
     res.json({ success: true, message: '成交项目删除成功' });
   } catch (error) {

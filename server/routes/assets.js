@@ -4,7 +4,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
 import xlsx from 'xlsx';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getRecordBefore, getOperator } from '../utils/audit.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
 import { computeNextRun, generateInventoryFromPlan, runDueInventoryPlans } from '../utils/inventoryPlan.js';
 const router = express.Router();
@@ -273,7 +273,7 @@ router.post('/assets', async (req, res) => {
       );
       codes.push(assetCode);
     }
-    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'asset', targetId: 0, targetName: b.name, detail: `新增资产: ${b.name}（${codes.length} 条）`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'create', module: 'asset', targetId: 0, targetName: b.name, detail: `新增资产: ${b.name}（${codes.length} 条）`, afterValue: { 名称: b.name, 资产类型: assetType, 数量: totalQty, 入库条数: codes.length }, ipAddress: req.ip });
     res.json({ success: true, message: batch > 1 ? `批量入库成功，生成 ${codes.length} 条资产` : '资产添加成功', assetCodes: codes });
   } catch (error) {
     console.error('新增资产失败:', error);
@@ -334,7 +334,7 @@ router.put('/assets/:id', async (req, res) => {
       );
     }
     const operator = getOperator(req);
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: id, targetName: b.name, detail: `更新资产: ${b.name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: id, targetName: b.name, detail: `更新资产: ${b.name}`, beforeValue: old, afterValue: { 名称: b.name, 资产类型: b.assetType, 数量: b.quantity, 状态: status, 责任人: b.responsibleUser, 部门: b.department }, ipAddress: req.ip });
     res.json({ success: true, message: '资产更新成功' });
   } catch (error) {
     console.error('更新资产失败:', error);
@@ -357,7 +357,7 @@ router.delete('/assets/:id', async (req, res) => {
     const snap = await captureSnapshot(pool, resolveModule('asset'), id);
     await pool.execute('UPDATE assets SET is_deleted = 1 WHERE id = ?', [id]);
     await recordDeletion(pool, req, { module: 'asset', recordId: id, snapshot: snap });
-    createOperationLog(pool, { userId: null, username: operator, action: 'soft_delete', module: 'asset', targetId: id, targetName: old.name, detail: `删除资产 ID: ${id}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'soft_delete', module: 'asset', targetId: id, targetName: old.name, detail: `删除资产 ID: ${id}`, beforeValue: old, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '资产删除成功' });
   } catch (error) {
     console.error('删除资产失败:', error);
@@ -400,7 +400,7 @@ router.post('/assets/:id/issue', async (req, res) => {
         [id, '领用', a.status, '在用', operator, `领用给 ${recipient}（${recipientDept}）`, 1, recipient, recipientDept, opDate, planDate, purpose, null, null]
       );
     }
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `领用资产: ${a.name} x${qty}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `领用资产: ${a.name} x${qty}`, beforeValue: a, afterValue: { 状态: a.assetType === 'consumable' ? a.status : '在用', 领用人: recipient, 使用部门: recipientDept, 数量: qty }, ipAddress: req.ip });
     res.json({ success: true, message: '领用成功' });
   } catch (error) {
     console.error('领用失败:', error);
@@ -433,7 +433,7 @@ router.post('/assets/:id/return', async (req, res) => {
       'INSERT INTO asset_logs (assetId, action, fromStatus, toStatus, operator, detail, qty, opDate, purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [id, '归还', a.status, '闲置', operator, `归还 ${qty} ${a.unit || ''}`, qty, opDate, purpose]
     );
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `归还资产: ${a.name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `归还资产: ${a.name}`, beforeValue: a, afterValue: { 状态: a.assetType === 'consumable' ? a.status : '闲置', 数量: qty }, ipAddress: req.ip });
     res.json({ success: true, message: '归还成功' });
   } catch (error) {
     console.error('归还失败:', error);
@@ -518,7 +518,7 @@ router.post('/assets/:id/scrap', async (req, res) => {
       'INSERT INTO asset_logs (assetId, action, fromStatus, toStatus, operator, detail, qty, opDate, purpose, disposal, vendor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [id, '报废', a.status, '报废', operator, `报废 ${qty} ${a.unit || ''}`, qty, opDate, purpose, disposal, vendor]
     );
-    createOperationLog(pool, { userId: null, username: operator, action: 'soft_delete', module: 'asset', targetId: Number(id), targetName: a.name, detail: `报废资产: ${a.name} x${qty}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'soft_delete', module: 'asset', targetId: Number(id), targetName: a.name, detail: `报废资产: ${a.name} x${qty}`, beforeValue: a, afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '报废成功' });
   } catch (error) {
     console.error('报废失败:', error);
@@ -600,7 +600,8 @@ router.post('/asset-inventories', async (req, res) => {
     await pool.execute('UPDATE assets SET frozen = 1 WHERE frozen = 0');
     createOperationLog(pool, {
       userId: null, username: operator, action: 'create', module: 'asset',
-      targetId: r.insertId, targetName: inventoryNo, detail: `新建盘点单 ${inventoryNo}`, ipAddress: req.ip
+      targetId: r.insertId, targetName: inventoryNo, detail: `新建盘点单 ${inventoryNo}`,
+      afterValue: { 盘点单号: inventoryNo, 标题: title || `${inventoryNo} 资产盘点`, 状态: '进行中' }, ipAddress: req.ip
     });
     res.json({ success: true, message: '盘点单已创建', inventoryId: r.insertId, inventoryNo });
   } catch (error) {
@@ -715,7 +716,8 @@ router.put('/asset-inventories/:id/void', async (req, res) => {
     const operator = getOperator(req);
     createOperationLog(pool, {
       userId: null, username: operator, action: 'soft_delete', module: 'asset',
-      targetId: Number(id), targetName: '盘点单', detail: `作废盘点单 ID:${id}`, ipAddress: req.ip
+      targetId: Number(id), targetName: '盘点单', detail: `作废盘点单 ID:${id}`,
+      beforeValue: inv, afterValue: null, ipAddress: req.ip
     });
     res.json({ success: true, message: '盘点单已作废' });
   } catch (error) {
@@ -755,7 +757,9 @@ router.put('/asset-inventories/:id/complete', async (req, res) => {
       );
       createOperationLog(pool, {
         userId: null, username: operator, action: 'update', module: 'asset',
-        targetId: Number(it.assetId), targetName: '资产', detail: `盘点调整：账面 ${qty} → 实盘 ${actual}`, ipAddress: req.ip
+        targetId: Number(it.assetId), targetName: '资产', detail: `盘点调整：账面 ${qty} → 实盘 ${actual}`,
+        beforeValue: { 数量: a.quantity, 可用数量: a.availableQuantity, 状态: a.status },
+        afterValue: { 数量: actual, 可用数量: newAvail }, ipAddress: req.ip
       });
       // 差异处理闭环：差异不为 0 时生成待处理差异记录
       const diff = Number(it.diff || 0);
@@ -769,12 +773,14 @@ router.put('/asset-inventories/:id/complete', async (req, res) => {
         );
       }
     }
+    const __auditBefore = await getRecordBefore(pool, 'asset_inventories', id);
     await pool.execute("UPDATE asset_inventories SET status = '已完成' WHERE id = ?", [id]);
     // 解冻全部资产（盘点结束，释放库存冻结）
     await pool.execute('UPDATE assets SET frozen = 0 WHERE frozen = 1');
     createOperationLog(pool, {
       userId: null, username: operator, action: 'update', module: 'asset',
-      targetId: Number(id), targetName: '盘点单', detail: `完成盘点单 ID:${id}`, ipAddress: req.ip
+      targetId: Number(id), targetName: '盘点单', detail: `完成盘点单 ID:${id}`,
+      beforeValue: __auditBefore, afterValue: { 状态: '已完成' }, ipAddress: req.ip
     });
     res.json({ success: true, message: '盘点已完成' });
   } catch (error) {
@@ -814,7 +820,8 @@ router.post('/asset-inventories/:id/discrepancies/:did/handle', async (req, res)
     );
     createOperationLog(pool, {
       userId: null, username: operator, action: 'update', module: 'asset',
-      targetId: Number(did), targetName: '盘点差异', detail: `处置差异(${disc.diffType}) ID:${did} - ${handleAction || '备注说明'}`, ipAddress: req.ip
+      targetId: Number(did), targetName: '盘点差异', detail: `处置差异(${disc.diffType}) ID:${did} - ${handleAction || '备注说明'}`,
+      beforeValue: disc, afterValue: { 状态: '已处理', 处理方式: handleAction || '备注说明', 处理备注: handleNote || '' }, ipAddress: req.ip
     });
     res.json({ success: true, message: '差异已处置' });
   } catch (error) {
@@ -916,7 +923,8 @@ router.post('/asset-inventory-plans/:id/run', async (req, res) => {
     );
     createOperationLog(pool, {
       userId: null, username: operator, action: 'create', module: 'asset',
-      targetId: inventoryId, targetName: inventoryNo, detail: `按计划「${plan.name}」生成盘点单 ${inventoryNo}`, ipAddress: req.ip
+      targetId: inventoryId, targetName: inventoryNo, detail: `按计划「${plan.name}」生成盘点单 ${inventoryNo}`,
+      afterValue: { 盘点单号: inventoryNo, 标题: title, 来源计划: plan.name }, ipAddress: req.ip
     });
     res.json({ success: true, message: `已生成盘点单 ${inventoryNo}`, inventoryId, inventoryNo });
   } catch (error) {
@@ -962,7 +970,7 @@ router.post('/assets/:id/transfer', async (req, res) => {
       [id, '调拨', a.status, a.status, operator,
         `调拨：${a.department || '—'}→${newDept}；${a.responsibleUser || '—'}→${newUser}${remark ? '；' + remark : ''}`]
     );
-    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `调拨资产: ${a.name}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: null, username: operator, action: 'update', module: 'asset', targetId: Number(id), targetName: a.name, detail: `调拨资产: ${a.name}`, beforeValue: a, afterValue: { 使用部门: newDept, 责任人: newUser, 存放位置: newLoc }, ipAddress: req.ip });
     res.json({ success: true, message: '调拨成功' });
   } catch (error) {
     console.error('调拨失败:', error);

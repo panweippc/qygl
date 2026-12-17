@@ -28,17 +28,23 @@ dotenv.config({ path: path.join(__dirname, '..', '.env') });
 const DOC_PATH = path.join(__dirname, '..', '数据库表说明.md');
 const DEFAULT_OUTPUT = path.join(__dirname, 'migrations', 'comment-all-tables-v1.2.61.sql');
 
-// 匹配 "### table_name — 说明" 或 "### table_name - 说明"（破折号前后可任意空格）
-const TABLE_HEADING_RE = /^###\s+([A-Za-z_][A-Za-z0-9_]*)\s*[\u2014\u2013-]\s*(.+)$/;
+// 匹配 "### table_name — 说明" / "### table_name - 说明" / "## table_name：说明" 等常见写法。
+// 标题级别放宽到 2~4 级；分隔符支持中英文破折号、冒号、短横线；表名后允许任意空格。
+const TABLE_HEADING_RE = /^#{2,4}\s+([A-Za-z_][A-Za-z0-9_]*)\s*[\u2014\u2013\uFF0D\-:：\uFF1A]\s*(.+)$/;
 
-async function extractComments() {
-  const content = await fs.readFile(DOC_PATH, 'utf8');
-  const lines = content.split('\n');
+async function extractComments(docPath) {
+  // stripBOM：部分编辑器/系统会在 UTF-8 文件头写 BOM，导致首行匹配失败。
+  let content = await fs.readFile(docPath || DOC_PATH, 'utf8');
+  if (content.charCodeAt(0) === 0xFEFF) content = content.slice(1);
+  const lines = content.split(/\r?\n/);
   const comments = [];
+  const seen = new Set();
   for (const line of lines) {
     const m = line.match(TABLE_HEADING_RE);
     if (m) {
       const tableName = m[1].trim();
+      if (seen.has(tableName)) continue; // 同一张表只取首处说明
+      seen.add(tableName);
       let description = m[2].trim();
       // MySQL 表注释长度限制约 2048 字符，留足余量
       if (description.length > 2000) {
@@ -88,10 +94,18 @@ async function main() {
   const execute = args.includes('--execute');
   const outputArg = args.find(a => a.startsWith('--output='));
   const outputPath = outputArg ? outputArg.slice('--output='.length) : DEFAULT_OUTPUT;
+  const docArg = args.find(a => a.startsWith('--doc='));
+  const docPath = docArg ? docArg.slice('--doc='.length) : DOC_PATH;
 
-  const comments = await extractComments();
+  const comments = await extractComments(docPath);
   if (comments.length === 0) {
-    console.error('未从 数据库表说明.md 中解析到任何表说明，请检查标题格式。');
+    console.error(`未从 ${docPath} 中解析到任何表说明。`);
+    console.error('要求标题格式：### 表名 — 中文说明（表名须为英文字母/数字/下划线，分隔符可用 — 或 - 或：）。');
+    console.error('请确认：1) 文件是否存在且为 UTF-8；2) 标题是否为二级~四级；3) 表名后是否有分隔符。');
+    try {
+      const head = (await fs.readFile(docPath, 'utf8')).split(/\r?\n/).filter(l => /^#{1,4}\s/.test(l)).slice(0, 5);
+      console.error('文件中检测到的标题样例：\n' + (head.join('\n') || '（无标题行）'));
+    } catch (e) { console.error('无法读取文档：' + e.message); }
     process.exit(1);
   }
 

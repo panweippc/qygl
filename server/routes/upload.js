@@ -335,8 +335,10 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
           username: getOperator(req),
           action: 'upload',
           module: 'file',
+          categoryId: isOaAttachment ? null : (categoryId || null),
           targetName: fileList[0].name + (fileList.length > 1 ? ` 等${fileList.length}个文件` : ''),
-          detail: `${isOaAttachment ? '上传OA业务附件' : '上传资料中心文件'}${fileList.length}个`
+          detail: `${isOaAttachment ? '上传OA业务附件' : '上传资料中心文件'}${fileList.length}个`,
+          afterValue: { 上传文件: fileList.map(f => f.name), 分类ID: isOaAttachment ? null : (categoryId || null), 数量: fileList.length }
         });
       } catch (e) { /* 日志失败不影响上传 */ }
     }
@@ -390,8 +392,10 @@ const ensureFileRecord = async (pool, session, storageKey, url) => {
   try {
     await createOperationLog(pool, {
       userId: session.uploader_id || null, username: session.uploader_name || '系统',
-      action: 'upload', module: 'file', targetName: session.file_name,
-      detail: `分片上传完成（秒传或续传）${session.file_name}`
+      action: 'upload', module: 'file', categoryId: session.category_id || null,
+      targetName: session.file_name,
+      detail: `分片上传完成（秒传或续传）${session.file_name}`,
+      afterValue: { 文件名: session.file_name, 分类ID: session.category_id || null, 大小: session.file_size }
     });
   } catch (e) { /* 日志失败不影响上传 */ }
 };

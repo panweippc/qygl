@@ -72,8 +72,13 @@ router.get('/monthly-reports/:id/logs', async (req, res) => {
   }
 });
 
+// 报告类型白名单：monthly=工作月报，midyear=年中总结(7月)，annual=年终总结(12月)
+const REPORT_TYPES = ['monthly', 'midyear', 'annual'];
+const normalizeReportType = (v) => REPORT_TYPES.includes(v) ? v : 'monthly';
+
 router.post('/monthly-reports', async (req, res) => {
-  const { title, content, plan, files, date, status } = req.body;
+  const { title, content, plan, files, date, status, reportType } = req.body;
+  const reportTypeVal = normalizeReportType(reportType);
   // 安全加固：月报归属用户一律从 JWT token 解析，忽略请求体 userId，防伪造
   const userId = req.user?.id || req.body.userId;
   // 输入校验
@@ -89,12 +94,12 @@ router.post('/monthly-reports', async (req, res) => {
     const { pool } = req.app.locals;
     const filesJson = files ? JSON.stringify(files) : null;
     const reportStatus = ['draft', 'submitted'].includes(status) ? status : 'submitted';
-    // 幂等护栏：同一用户同一月份不产生重复月报。
+    // 幂等护栏：同一用户 + 同一报告类型 + 同一周期不产生重复记录。
     // - 提交(submitted)：优先转正已有草稿；无草稿则覆盖已有已提交记录；都不存在才新增
-    // - 暂存(draft)：只更新已有草稿；本月已提交则拒绝，防止把已提交记录改回草稿
+    // - 暂存(draft)：只更新已有草稿；本期已提交则拒绝，防止把已提交记录改回草稿
     const [existRows] = await pool.execute(
-      'SELECT id, status FROM weeklyReports WHERE userId = ? AND date = ? ORDER BY id ASC',
-      [userId, date || null]
+      'SELECT id, status FROM weeklyReports WHERE userId = ? AND date = ? AND reportType = ? ORDER BY id ASC',
+      [userId, date || null, reportTypeVal]
     );
     const existSubmitted = existRows.filter((r) => (r.status || 'submitted') !== 'draft');
     const existDrafts = existRows.filter((r) => r.status === 'draft');
@@ -111,9 +116,11 @@ router.post('/monthly-reports', async (req, res) => {
         module: 'monthly_report',
         targetId: target.id,
         targetName: `月报: ${title}`,
-        detail: `月报转正/更新 (${STATUS_TEXT[target.status]}→${STATUS_TEXT[reportStatus]}) (ID: ${target.id})`
+        detail: `月报转正/更新 (${STATUS_TEXT[target.status]}→${STATUS_TEXT[reportStatus]}) (ID: ${target.id})`,
+        beforeValue: { 状态: STATUS_TEXT[target.status] || target.status || '草稿' },
+        afterValue: { 标题: title, 内容: content, 计划: plan || '', 状态: STATUS_TEXT[reportStatus] || reportStatus }
       });
-      return res.json({ success: true, message: '本月已有月报，已更新原记录' });
+      return res.json({ success: true, message: '本期已有月报，已更新原记录' });
     }
     if (reportStatus === 'draft' && existDrafts.length > 0) {
       const target = existDrafts[existDrafts.length - 1];
@@ -128,16 +135,18 @@ router.post('/monthly-reports', async (req, res) => {
         module: 'monthly_report',
         targetId: target.id,
         targetName: `月报: ${title}`,
-        detail: `更新暂存草稿 (${STATUS_TEXT[target.status]}→${STATUS_TEXT[reportStatus]}) (ID: ${target.id})`
+        detail: `更新暂存草稿 (${STATUS_TEXT[target.status]}→${STATUS_TEXT[reportStatus]}) (ID: ${target.id})`,
+        beforeValue: { 状态: STATUS_TEXT[target.status] || target.status || '草稿' },
+        afterValue: { 标题: title, 内容: content, 计划: plan || '', 状态: STATUS_TEXT[reportStatus] || reportStatus }
       });
       return res.json({ success: true, message: '草稿已更新' });
     }
     if (reportStatus === 'draft' && existSubmitted.length > 0) {
-      return res.status(400).json({ success: false, message: '本月月报已提交，不能另存草稿' });
+      return res.status(400).json({ success: false, message: '本期月报已提交，不能另存草稿' });
     }
     const [insertResult] = await pool.execute(
-      'INSERT INTO weeklyReports (title, content, plan, files, userId, date, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [title, content, plan || '', filesJson, userId, date || null, reportStatus, localNow()]
+      'INSERT INTO weeklyReports (title, content, plan, files, userId, date, status, createdAt, reportType) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [title, content, plan || '', filesJson, userId, date || null, reportStatus, localNow(), reportTypeVal]
     );
     await createOperationLog(pool, {
       userId: userId,
@@ -146,7 +155,8 @@ router.post('/monthly-reports', async (req, res) => {
       module: 'monthly_report',
       targetId: insertResult.insertId,
       targetName: `月报: ${title}`,
-      detail: `新增月报: ${title} (${STATUS_TEXT[reportStatus]})`
+      detail: `新增月报: ${title} (${STATUS_TEXT[reportStatus]})`,
+      afterValue: { 标题: title, 内容: content, 计划: plan || '', 日期: date || null, 状态: STATUS_TEXT[reportStatus] || reportStatus }
     });
     res.json({ success: true, message: '月报上传成功' });
   } catch (error) {

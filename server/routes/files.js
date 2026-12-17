@@ -168,12 +168,32 @@ router.get('/files', async (req, res) => {
 // 排除同模块的「创建文件分类」等 create 记录。
 router.get('/file-upload-logs', async (req, res) => {
   const { pool } = req.app.locals;
+  const { categoryId } = req.query;
   try {
+    // categoryId 列由 v1.2.127 迁移加入；老库未迁移时降级为不过滤，保持兼容。
+    const [[col]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'operation_logs' AND column_name = 'categoryId'"
+    );
+    const conditions = [`o.module = 'file'`, `(o.action = 'upload' OR (o.action = 'create' AND o.detail LIKE '上传文件:%'))`];
+    const params = [];
+    if (col?.n) {
+      // 未传 categoryId 或 'all' = 全部视图（含历史 NULL）；'null'/'uncategorized' = 未分类；数字 = 指定分类
+      const raw = categoryId === undefined || categoryId === '' || categoryId === 'all' ? null : String(categoryId);
+      if (raw === 'null' || raw === 'uncategorized') {
+        conditions.push('o.categoryId IS NULL');
+      } else if (raw !== null && Number.isFinite(Number(raw))) {
+        conditions.push('o.categoryId = ?');
+        params.push(Number(raw));
+      }
+    }
     const [rows] = await pool.query(
-      `SELECT id, username, action, targetId, targetName, detail, createdAt
-       FROM operation_logs
-       WHERE module = 'file' AND (action = 'upload' OR (action = 'create' AND detail LIKE '上传文件:%'))
-       ORDER BY createdAt DESC LIMIT 100`
+      `SELECT o.id, o.username, o.action, o.targetId, o.targetName, o.detail, o.createdAt,
+              o.categoryId, fc.name AS categoryName
+       FROM operation_logs o
+       LEFT JOIN file_categories fc ON o.categoryId = fc.id
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY o.createdAt DESC LIMIT 100`,
+      params
     );
     const data = rows.map(r => ({
       ...r,
@@ -206,9 +226,11 @@ router.post('/files', async (req, res) => {
       username,
       action: 'create',
       module: 'file',
+      categoryId: categoryId || null,
       targetId: result.insertId,
       targetName: name,
       detail: `上传文件: ${name}`,
+      afterValue: { 文件名: name, 分类ID: categoryId ?? null, 大小: size },
       ipAddress: req.ip
     });
     res.json({ success: true, message: '文件上传成功' });
@@ -242,8 +264,11 @@ router.put('/files/batch/category', async (req, res) => {
       username,
       action: 'update',
       module: 'file',
+      categoryId: nextCategoryId,
       targetName: `${list.length} 个文件`,
       detail: `批量调整文件分类 -> ${nextCategoryId === null ? '未分类' : '分类ID ' + nextCategoryId}（成功 ${list.length}）`,
+      beforeValue: { 文件数: list.length, 目标分类ID: nextCategoryId },
+      afterValue: { 已归入: nextCategoryId === null ? '未分类' : '分类ID ' + nextCategoryId, 数量: list.length },
       ipAddress: req.ip
     });
     res.json({
@@ -278,9 +303,12 @@ router.put('/files/:id/category', async (req, res) => {
       username,
       action: 'update',
       module: 'file',
+      categoryId: nextCategoryId,
       targetId: id,
       targetName: file.name,
       detail: `调整文件分类: ${file.name} -> ${nextCategoryId === null ? '未分类' : '分类ID ' + nextCategoryId}`,
+      beforeValue: { 文件名: file.name, 分类ID: file.categoryId ?? null },
+      afterValue: { 文件名: file.name, 分类ID: nextCategoryId },
       ipAddress: req.ip
     });
     res.json({ success: true, message: '分类已更新' });
@@ -315,6 +343,7 @@ router.put('/files/:id/uploader', async (req, res) => {
       username,
       action: 'update',
       module: 'file',
+      categoryId: fileRows[0].categoryId || null,
       targetId: id,
       targetName: fileRows[0].name,
       detail: `修改上传人 -> ${newName}`,
@@ -357,6 +386,8 @@ router.post('/files/batch-delete', async (req, res) => {
       module: 'file',
       targetName: `${result.affectedRows} 个文件`,
       detail: `批量删除文件 ID: ${allowedIds.join(',')}${rows.length - allowed.length > 0 ? `（跳过无权限 ${rows.length - allowed.length} 个）` : ''}`,
+      beforeValue: { 删除文件: allowed.slice(0, 10).map(f => `${f.name}（分类ID:${f.categoryId ?? '未分类'}）`), 数量: result.affectedRows },
+      afterValue: null,
       ipAddress: req.ip
     });
     res.json({ success: true, message: `已删除 ${result.affectedRows} 个文件${rows.length - allowed.length > 0 ? `，跳过 ${rows.length - allowed.length} 个（无权限）` : ''}`, data: { deleted: result.affectedRows } });
@@ -390,9 +421,12 @@ router.delete('/files/:id', async (req, res) => {
       username,
       action: 'delete',
       module: 'file',
+      categoryId: file.categoryId || null,
       targetId: id,
       targetName: `文件ID: ${id}`,
       detail: `删除文件 ID: ${id}`,
+      beforeValue: { 文件名: file.name, 分类ID: file.categoryId ?? null, 上传人: file.uploaderName || null, 大小: file.size },
+      afterValue: null,
       ipAddress: req.ip
     });
     res.json({ success: true, message: '文件删除成功' });

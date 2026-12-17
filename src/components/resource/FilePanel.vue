@@ -242,8 +242,8 @@
     </el-dialog>
 
     <!-- 上传记录弹窗 -->
-    <el-dialog v-model="uploadLogVisible" title="资料中心上传记录" width="860px">
-      <div class="upload-log-tip">文件上传留痕（含已删除文件），最近 100 条</div>
+    <el-dialog v-model="uploadLogVisible" title="资料中心上传记录" width="920px">
+      <div class="upload-log-tip">{{ uploadLogScopeLabel }} · 含已删除文件，最近 100 条</div>
       <el-table :data="uploadLogs" v-loading="uploadLogLoading" size="small" max-height="460">
         <el-table-column label="上传时间" width="170">
           <template #default="{ row }">{{ String(row.createdAt || '').replace('T', ' ').slice(0, 19) }}</template>
@@ -253,6 +253,9 @@
           <template #default="{ row }">
             <el-tag size="small" effect="plain">{{ row.action === 'upload' ? '上传' : '旧版上传' }}</el-tag>
           </template>
+        </el-table-column>
+        <el-table-column prop="categoryName" label="归属分类" width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.categoryName || '未分类/历史' }}</template>
         </el-table-column>
         <el-table-column prop="targetName" label="文件" min-width="200" show-overflow-tooltip />
         <el-table-column prop="detail" label="说明" min-width="150" show-overflow-tooltip />
@@ -286,16 +289,26 @@ const props = defineProps<{
   managed?: number[] | 'all'
 }>()
 
+// 文件发生增删改/归类后通知父组件刷新分类计数（左侧分类树的 文件 N）
+const emit = defineEmits<{ (e: 'files-changed'): void }>()
+
 // 上传记录：所有可见资料中心的用户均可查看上传留痕
 const uploadLogVisible = ref(false)
 const uploadLogLoading = ref(false)
 const uploadLogs = ref<FileUploadLog[]>([])
+const uploadLogScopeLabel = computed(() => {
+  if (scope.value === 'all') return '全部文件'
+  if (scope.value === 'uncategorized') return '未分类'
+  return props.categoryName || '当前分类'
+})
 
 const openUploadLogs = async () => {
   uploadLogVisible.value = true
   uploadLogLoading.value = true
   try {
-    const res = await getFileUploadLogs()
+    // 全部视图看全部记录（含历史无分类）；具体分类/未分类视图只看对应分类的上传记录
+    const scopeArg = scope.value === 'all' ? 'all' : scope.value === 'uncategorized' ? 'uncategorized' : (props.categoryId as number)
+    const res = await getFileUploadLogs(scopeArg)
     uploadLogs.value = res.success ? (res.data || []) : []
   } catch (e) {
     uploadLogs.value = []
@@ -507,6 +520,12 @@ const loadFiles = async () => {
   }
 }
 
+// 上传/删除/归类成功后同步刷新父级分类计数
+const reloadAfterChange = async () => {
+  await loadFiles()
+  emit('files-changed')
+}
+
 const loadCategories = async () => {
   try {
     const res = await getFileCategories()
@@ -615,6 +634,7 @@ const handleChunkUploadRequest = async ({ file }: any) => {
     if (init.data.done) {
       progressState[stateKey] = 100;
       ElMessage.success(`「${f.name}」秒传成功`);
+      emit('files-changed');
       return;
     }
     const sessionKey = init.data.sessionKey as string;
@@ -640,7 +660,7 @@ const handleChunkUploadRequest = async ({ file }: any) => {
     if (!done.data.success) throw new Error(done.data.message || '合并失败');
     progressState[stateKey] = 100;
     ElMessage.success(`「${f.name}」上传成功${uploaded.length ? '（断点续传）' : ''}`);
-    await loadFiles();
+    await reloadAfterChange();
   } catch (e) {
     progressState[stateKey] = 0;
     ElMessage.error(`「${f.name}」上传失败：${(e as Error)?.message || '未知原因'}`);
@@ -668,7 +688,7 @@ const handleUploadSuccess = async (response: any) => {
     } else {
       ElMessage.success('文件上传成功')
     }
-    await loadFiles()
+    await reloadAfterChange()
   } else {
     ElMessage.error('上传文件失败：' + (response.message || '未知原因'))
   }
@@ -700,7 +720,7 @@ const handleBatchAssign = async (cmd: number) => {
     if (res.success) {
       ElMessage.success(res.message || `已归入「${label}」`)
       selectedIds.value = []
-      await loadFiles()
+      await reloadAfterChange()
     } else {
       ElMessage.error(res.message || '批量归入失败')
     }
@@ -725,7 +745,7 @@ const handleBatchDelete = async () => {
     if (res.success) {
       ElMessage.success(res.message || '删除成功')
       selectedIds.value = []
-      await loadFiles()
+      await reloadAfterChange()
     } else {
       ElMessage.error(res.message || '批量删除失败')
     }
@@ -759,7 +779,7 @@ const deleteFile = async (id: number) => {
   try {
     await ElMessageBox.confirm('确定要删除该文件吗？', '警告', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
     const response = await apiDeleteFile(id)
-    if (response.success) { await loadFiles(); ElMessage.success('文件删除成功') }
+    if (response.success) { await reloadAfterChange(); ElMessage.success('文件删除成功') }
     else ElMessage.error('删除文件失败')
   } catch (e: any) {
     if (e !== 'cancel') ElMessage.error(e.message || '删除文件失败')

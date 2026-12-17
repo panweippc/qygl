@@ -31,6 +31,8 @@ const PROCESSES = [
   // 依赖安全审计：每周一 04:00 执行 npm audit --omit=dev；脚本已设 windowsHide，不会弹 cmd 窗口（等保整改 A4 启用）
   { name: 'qygl-security-audit',     script: ROOT + '/scripts/security-audit.js',           cron: '0 4 * * 1', cwd: ROOT },
   { name: 'qygl-inactive',           script: ROOT + '/scripts/inactive-account-check.js',    cron: null, cwd: ROOT },
+  // 年中/年终总结填报提醒：常驻自调度，每天 09:00 检查，7月/12月前7天按年去重推送站内信
+  { name: 'qygl-report-reminder',    script: ROOT + '/scripts/monthly-report-reminder.js',   cron: null, cwd: ROOT },
 ]
 
 const DRY_RUN = process.argv.includes('--dry-run')

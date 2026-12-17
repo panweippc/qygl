@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog } from '../utils/audit.js';
+import { createNotification, createOperationLog, getRecordBefore } from '../utils/audit.js';
 import { requireRole } from '../middleware/auth.js';
 
 // 将登录账号(users.id)解析为对应的员工(employees.id)
@@ -282,7 +282,8 @@ router.post('/oa/submit', async (req, res) => {
       action: 'submit',
       module: 'oa_approval',
       targetName: `${businessType}审批`,
-      detail: `提交给${firstApprover.name}审批`
+      detail: `提交给${firstApprover.name}审批`,
+      afterValue: { 业务类型: businessType, 流程编码: flowCode, 申请人: applicantName, 申请人部门: applicantDept, 首审人: firstApprover.name, 状态: '审批中' }
     });
 
     res.json({
@@ -571,7 +572,9 @@ router.post('/oa/process', async (req, res) => {
       action: action === 'agree' ? 'approve' : action,
       module: 'oa_approval',
       targetName: `${instance.businessType}审批(${instance.flowCode})`,
-      detail: comment || ''
+      detail: comment || '',
+      beforeValue: instance,
+      afterValue: { 状态: action === 'reject' ? '已驳回' : action === 'return' ? '已退回' : '审批中', 处理意见: comment || null }
     });
 
     res.json({ success: true, message: '审批处理成功' });
@@ -611,7 +614,7 @@ router.post('/oa/withdraw', async (req, res) => {
 
     // 撤回审批审计
     const operator = req.user?.name || req.user?.username || '系统';
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: operator, action: 'withdraw', module: 'oa_approval', targetId: instanceId, targetName: `${instances[0].businessType}审批(${instances[0].flowCode})`, detail: '撤回审批', ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: operator, action: 'withdraw', module: 'oa_approval', targetId: instanceId, targetName: `${instances[0].businessType}审批(${instances[0].flowCode})`, detail: '撤回审批', beforeValue: instances[0], afterValue: { 状态: '已撤回' }, ipAddress: req.ip });
 
     res.json({ success: true, message: '申请撤回成功' });
   } catch (error) {
@@ -869,6 +872,7 @@ router.put('/oa/approver-config/:id', requireRole('系统管理员', '总经理'
     const { id } = req.params;
     const { superiorPosition, isDeptManager, isTopManager, isFinanceDirector } = req.body;
 
+    const __auditBefore = await getRecordBefore(pool, 'oa_approver_configs', id);
     await pool.execute(
       'UPDATE oa_approver_configs SET superiorPosition = ?, isDeptManager = ?, isTopManager = ?, isFinanceDirector = ? WHERE id = ?',
       [superiorPosition, isDeptManager, isTopManager, isFinanceDirector, id]
@@ -876,7 +880,7 @@ router.put('/oa/approver-config/:id', requireRole('系统管理员', '总经理'
 
     // 审批人配置修改审计（审批流程配置，高危）
     const operator = req.user?.name || req.user?.username || '系统';
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: operator, action: 'update', module: 'oa_approval', targetId: id, targetName: `审批人配置#${id}`, detail: `更新审批人配置: 上级岗位=${superiorPosition||'无'}, 部门经理=${isDeptManager?1:0}, 总经理=${isTopManager?1:0}, 财务总监=${isFinanceDirector?1:0}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: operator, action: 'update', module: 'oa_approval', targetId: id, targetName: `审批人配置#${id}`, detail: `更新审批人配置: 上级岗位=${superiorPosition||'无'}, 部门经理=${isDeptManager?1:0}, 总经理=${isTopManager?1:0}, 财务总监=${isFinanceDirector?1:0}`, beforeValue: __auditBefore, afterValue: { 上级岗位: superiorPosition || '无', 部门经理: isDeptManager ? 1 : 0, 总经理: isTopManager ? 1 : 0, 财务总监: isFinanceDirector ? 1 : 0 }, ipAddress: req.ip });
 
     res.json({ success: true, message: '审批人配置更新成功' });
   } catch (error) {

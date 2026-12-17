@@ -1,7 +1,7 @@
 import express from 'express';
 const router = express.Router();
 
-import { createNotification, createOperationLog, getOperator } from '../utils/audit.js';
+import { createNotification, createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
@@ -62,7 +62,7 @@ router.post('/business-trips/:id/withdraw', async (req, res) => {
         });
       }
     } catch (e) { /* 通知失败不影响撤回主流程 */ }
-    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: '申请人撤回' });
+    await createOperationLog(pool, { username: operator, action: 'withdraw', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: '申请人撤回', beforeValue: rec, afterValue: { 状态: '已撤回' } });
     await appendApprovalLog(pool, { applicationType: 'businessTrip', applicationId: id, actor: operator, actorRole: '申请人', action: 'withdraw', fromStatus: rec.status, toStatus: '已撤回' });
     res.json({ success: true, message: '撤回成功' });
   } catch (error) {
@@ -90,7 +90,7 @@ router.post('/business-trips/:id/return', async (req, res) => {
     await pool.execute('UPDATE business_trip_applications SET status = ?, return_reason = ? WHERE id = ?', ['已退回', reason, id]);
     await appendReturnHistory(pool, 'business_trip_applications', id, operator, reason);
     await createNotification(pool, { userId: rec.applicant_name, title: '出差申请被退回', content: `您的${rec.destination}出差申请(${rec.trip_code})被${operator}退回，原因：${reason}`, type: 'approval', relatedId: parseInt(id), relatedType: 'business_trip' });
-    await createOperationLog(pool, { username: operator, action: 'return', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: reason });
+    await createOperationLog(pool, { username: operator, action: 'return', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: reason, beforeValue: rec, afterValue: { 状态: '已退回' } });
     await appendApprovalLog(pool, { applicationType: 'businessTrip', applicationId: id, actor: operator, actorRole: '审批人', action: 'return', fromStatus: rec.status, toStatus: '已退回', comment: reason });
     res.json({ success: true, message: '已退回' });
   } catch (error) {
@@ -114,7 +114,7 @@ router.post('/business-trips/:id/soft-delete', async (req, res) => {
       return res.status(400).json({ success: false, message: '仅「已撤回/草稿」状态可删除' });
     }
     await pool.execute('UPDATE business_trip_applications SET is_deleted = 1 WHERE id = ?', [id]);
-    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: '软删除（逻辑删除）' });
+    await createOperationLog(pool, { username: operator, action: 'soft_delete', module: 'business_trip', targetName: `${rec.destination}出差(${rec.trip_code})`, detail: '软删除（逻辑删除）', beforeValue: rec, afterValue: { is_deleted: 1 } });
     res.json({ success: true, message: '删除成功' });
   } catch (error) {
     console.error('删除出差失败:', error);
@@ -157,7 +157,7 @@ router.delete('/business-trips/:id', async (req, res) => {
     await pool.execute('UPDATE business_trip_applications SET is_deleted = 1 WHERE id = ?', [id]);
 
     // 删除出差申请审计
-    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'business_trip', targetId: id, targetName: `${trips[0].destination}出差(${trips[0].trip_code})`, detail: `删除出差申请: ${trips[0].destination}`, ipAddress: req.ip });
+    createOperationLog(pool, { userId: String(req.user?.id || ''), username: getOperator(req), action: 'delete', module: 'business_trip', targetId: id, targetName: `${trips[0].destination}出差(${trips[0].trip_code})`, detail: `删除出差申请: ${trips[0].destination}`, beforeValue: trips[0], afterValue: null, ipAddress: req.ip });
     res.json({ success: true, message: '出差申请删除成功' });
   } catch (error) {
     res.status(500).json({ success: false, message: '操作失败，请稍后重试' });
@@ -172,6 +172,7 @@ router.post('/business-trips/:id/resubmit', async (req, res) => {
     const { pool } = req.app.locals;
     const operator = getRealName(req);
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
+    const __auditBefore = await getRecordBefore(pool, 'business_trip_applications', id);
     const r = await resubmitApplication(pool, {
       table: 'business_trip_applications',
       id,
@@ -194,7 +195,9 @@ router.post('/business-trips/:id/resubmit', async (req, res) => {
       action: 'resubmit',
       module: 'business_trip',
       targetName: `${operator}的出差申请`,
-      detail: '撤回/退回后重新提交'
+      detail: '撤回/退回后重新提交',
+      beforeValue: __auditBefore,
+      afterValue: { 状态: 'pending' }
     });
     await appendApprovalLog(pool, { applicationType: 'businessTrip', applicationId: id, actor: operator, actorRole: '申请人', action: 'resubmit', fromStatus: '', toStatus: 'pending' });
     res.json({ success: true, message: r.message });
