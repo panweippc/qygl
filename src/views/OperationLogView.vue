@@ -26,7 +26,7 @@
       </div>
       <el-button type="primary" size="small" @click="search">查询</el-button>
       <el-button size="small" @click="resetFilters">重置</el-button>
-      <el-button type="success" size="small" plain @click="exportLogs" :loading="exporting" v-if="isLiZhixin">导出</el-button>
+      <el-button type="success" size="small" plain @click="exportLogs" :loading="exporting" v-if="canExport">导出</el-button>
     </div>
 
     <div class="log-table" v-loading="loading">
@@ -94,12 +94,14 @@ const actions = ref<{ value: string; label: string }[]>([])
 const currentPage = ref(1)
 const pageSize = 30
 const exporting = ref(false)
-// 仅李智鑫（管理员/总经理）可见导出按钮，其余用户无导出权限
+// 李智鑫保留导出权限（历史约定）
 const isLiZhixin = computed(() => extractRealName(localStorage.getItem('username') || '') === '李智鑫')
 // 系统管理员/总经理（及内置管理员）可看到模块/操作筛选；其余用户隐藏（无权限请求下拉数据）
 const userRole = (localStorage.getItem('role') || localStorage.getItem('roleName') || '').trim()
 const isBuiltinAdminAcct = (localStorage.getItem('username') || '') === '管理员'
 const isGM = computed(() => ['系统管理员', '总经理'].includes(userRole) || isBuiltinAdminAcct)
+// 导出按钮口径与后端 requireRole('系统管理员','总经理') 一致：管理员/总经理/内置管理员 + 李智鑫
+const canExport = computed(() => isGM.value || isLiZhixin.value)
 
 const filters = ref({ module: '', action: '', startDate: '', endDate: '' })
 

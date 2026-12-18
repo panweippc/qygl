@@ -23,12 +23,12 @@
           class="sub-tab-btn"
           :class="{ active: scope === 'mine' }"
           @click="scope = 'mine'"
-        >我发起的<span v-if="mineList.length" class="sub-tab-badge">{{ mineList.length }}</span></button>
+        >我发起的</button>
         <button
           class="sub-tab-btn"
           :class="{ active: scope === 'tome' }"
           @click="scope = 'tome'"
-        >协同给我的<span v-if="tomeList.length" class="sub-tab-badge">{{ tomeList.length }}</span></button>
+        >协同给我的<span v-if="pendingTomeCount > 0" class="sub-tab-badge">{{ pendingTomeCount }}</span></button>
       </div>
     </div>
 
@@ -348,6 +348,14 @@ const myStateLabel = (item: any) => {
   if (c.collab_role === 'cc') return c.ack_status === 'acknowledged' ? '已知悉' : '待知会'
   return c.opinion_text ? '已填写意见' : '待填写意见'
 }
+// 子页签角标只统计「协同给我的」中还需我知会/填写意见的条数；无待办时隐藏
+const pendingTomeCount = computed(() => tomeList.value.filter((i: any) => {
+  if (i.close_status === 'closed') return false
+  const c = myCollaborator(i)
+  if (!c) return false
+  if (c.collab_role === 'cc') return c.ack_status !== 'acknowledged'
+  return !(c.opinion_text && c.opinion_text.toString().trim())
+}).length)
 
 // 优先级标签配色：高=红(danger) / 中=橙(warning) / 低=灰(info)，与发起页选择器保持一致
 const priorityType = (p: string) => {
@@ -427,12 +435,7 @@ const loadData = async () => {
       appliedTotal: mineList.value.length,
       appliedReturned: 0,
       receivedTotal: tomeList.value.length,
-      receivedPendingUnread: tomeList.value.filter((i: any) => {
-        const c = myCollaborator(i)
-        if (!c) return false
-        if (c.collab_role === 'cc') return c.ack_status !== 'acknowledged'
-        return !(c.opinion_text && c.opinion_text.toString().trim())
-      }).length
+      receivedPendingUnread: pendingTomeCount.value
     })
     emit('stat-update')
   } catch (e) {

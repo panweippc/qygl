@@ -102,10 +102,10 @@
         <el-table-column label="提交时间" width="100">
           <template #default="{ row }">{{ formatDate(row.submitDate, false) }}</template>
         </el-table-column>
-        <el-table-column label="已读状态" width="100" v-if="entertainmentSubTab === 'received'">
+        <el-table-column label="处理状态" width="100" v-if="entertainmentSubTab === 'received'">
           <template #default="{ row }">
-            <span v-if="getMyDistribution(row, 'entertainment')" :class="getDistributionRead(row, 'entertainment') ? 'read-status read' : 'read-status unread'">
-              {{ getDistributionRead(row, 'entertainment') ? '已读' : '未读' }}
+            <span v-if="getMyDistribution(row, 'entertainment')" :class="getDistributionStatus(row, 'entertainment') === '已处理' ? 'read-status read' : 'read-status unread'">
+              {{ getDistributionStatus(row, 'entertainment') }}
             </span>
           </template>
         </el-table-column>
@@ -119,20 +119,20 @@
               <el-button v-if="canResubmitDelete(row)" size="small" type="warning" @click="resubmitEntertainment(row)">重新提交</el-button>
               <el-button v-if="canResubmitDelete(row)" size="small" type="danger" @click="deleteEntertainmentAction(row)">删除</el-button>
               <el-button
-                v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && !getDistributionRead(row, 'entertainment')"
+                v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '待处理'"
                 size="small"
                 type="primary"
                 @click="toggleRecordRead(row, 'entertainment')"
               >
-                标为已读
+                标为已处理
               </el-button>
               <el-tag
-                v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionRead(row, 'entertainment')"
+                v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '已处理'"
                 type="success"
                 size="small"
                 effect="plain"
               >
-                已读
+                已处理
               </el-tag>
               <el-button size="small" @click="$emit('view-detail', row, 'entertainment')" class="view-btn">详情              </el-button>
             </div>
@@ -164,20 +164,20 @@
             <el-button v-if="canResubmitDelete(row)" size="small" type="warning" @click="resubmitEntertainment(row)">重新提交</el-button>
             <el-button v-if="canResubmitDelete(row)" size="small" type="danger" @click="deleteEntertainmentAction(row)">删除</el-button>
             <el-button
-              v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && !getDistributionRead(row, 'entertainment')"
+              v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '待处理'"
               size="small"
               type="primary"
               @click="toggleRecordRead(row, 'entertainment')"
             >
-              标为已读
+              标为已处理
             </el-button>
             <el-tag
-              v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionRead(row, 'entertainment')"
+              v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '已处理'"
               type="success"
               size="small"
               effect="plain"
             >
-              已读
+              已处理
             </el-tag>
             <el-button size="small" @click="$emit('view-detail', row, 'entertainment')">详情</el-button>
           </div>
@@ -339,12 +339,13 @@ const appliedEntertainmentCount = computed(() => {
 const receivedEntertainmentCount = computed(() => {
   const received = entertainmentRecords.value.filter((r: any) => !isMyEntertainmentApplication(r) && isReceivedEntertainment(r))
   const pending = received.filter(r => isPending(r)).length
-  const unread = received.filter(r => isItemDistributedToMe(r, 'entertainment') && !getDistributionRead(r, 'entertainment')).length
+  const unread = received.filter(r => isItemDistributedToMe(r, 'entertainment') && getDistributionStatus(r, 'entertainment') === '待处理').length
   return { total: received.length, pendingUnread: pending + unread }
 })
+// 角标只显示待处理数，无待办时模板直接隐藏，不再用总数占位
 const entertainmentSubTabs = computed(() => [
-  { label: '我申请的', value: 'applied', badge: appliedEntertainmentCount.value.pending > 0 ? appliedEntertainmentCount.value.pending : appliedEntertainmentCount.value.total, badgeType: appliedEntertainmentCount.value.pending > 0 ? 'red' : 'gray' },
-  { label: '我收到的', value: 'received', badge: receivedEntertainmentCount.value.pendingUnread > 0 ? receivedEntertainmentCount.value.pendingUnread : receivedEntertainmentCount.value.total, badgeType: receivedEntertainmentCount.value.pendingUnread > 0 ? 'red' : 'gray' }
+  { label: '我申请的', value: 'applied', badge: appliedEntertainmentCount.value.pending, badgeType: 'red' },
+  { label: '我收到的', value: 'received', badge: receivedEntertainmentCount.value.pendingUnread, badgeType: 'red' }
 ])
 
 // 下发给我的记录（按当前用户拉取，不依赖全局 allDistributedRecords）
@@ -381,17 +382,19 @@ const isReceivedEntertainment = (r: any) => {
 
 watch(() => props.subTab, (v: string) => { if (v) entertainmentSubTab.value = v })
 
-// 已读/未读：从「下发给我的」记录中匹配对应下发记录，读取 read 字段
+// 处理状态：从「下发给我的」记录中匹配对应下发记录，统一以 status 为准，旧数据兼容 read 字段
 const getMyDistribution = (row: any, type: string) =>
   myDistributedRecords.value.find((d: any) =>
     Number(d.applicationId) === Number(row.id) &&
     d.applicationType === type &&
     extractRealName(d.targetUser) === extractRealName(currentUsername.value)
   ) || null
-const getDistributionRead = (row: any, type: string) => {
+const getDistributionStatus = (row: any, type: string) => {
   const d = getMyDistribution(row, type)
-  return d ? d.read === 1 : false
+  if (!d) return '待处理'
+  return d.status === '已处理' || d.read === 1 ? '已处理' : '待处理'
 }
+const getDistributionRead = (row: any, type: string) => getDistributionStatus(row, type) === '已处理'
 const toggleRecordRead = async (row: any, type: string) => {
   const d = getMyDistribution(row, type)
   if (!d) return
@@ -400,7 +403,8 @@ const toggleRecordRead = async (row: any, type: string) => {
     const res = await markDistributedRead(d.id, newRead)
     if (res.success) {
       d.read = newRead
-      ElMessage.success('已标记为已读')
+      d.status = '已处理'
+      ElMessage.success('已标记为已处理')
     } else {
       ElMessage.error(res.message || '操作失败')
     }
@@ -722,9 +726,9 @@ defineExpose({ fetchData })
   border: 1px solid rgba(76, 175, 80, 0.3);
 }
 .read-status.unread {
-  background: rgba(230, 162, 60, 0.12);
-  color: #E6A23C;
-  border: 1px solid rgba(230, 162, 60, 0.3);
+  background: rgba(244, 67, 54, 0.12);
+  color: #c62828;
+  border: 1px solid rgba(244, 67, 54, 0.3);
 }
 .sub-tab-badge {
   display: inline-block;

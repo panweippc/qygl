@@ -534,133 +534,143 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="detailDialogVisible" title="申请详情" width="600px" class="custom-dialog" :modal="false">
-      <div class="detail-content" v-if="currentDetailItem">
+    <el-dialog
+      v-model="detailDialogVisible"
+      :title="detailDialogTitle"
+      width="1180px"
+      class="custom-dialog detail-dialog-two-col"
+      :modal="false"
+    >
+      <div class="detail-content detail-two-col" v-if="currentDetailItem">
         <div class="detail-header">
           <span class="detail-id">申请编号：#{{ displayApplicationCode(currentDetailItem, currentDetailType) }}</span>
           <span :class="['detail-status', getStatusClass(currentDetailItem.status)]">{{ getStatusText(currentDetailItem.status) }}</span>
         </div>
-        <div class="detail-body">
-          <el-descriptions :column="2" border size="small" class="detail-descriptions">
-            <el-descriptions-item
-              v-for="row in detailFieldRows"
-              :key="row.label"
-              :label="row.label"
-              :class="{ 'return-reason-item': row.highlight }"
-            >
-              <span :class="{ 'return-reason-text': row.highlight }">{{ row.value }}</span>
-            </el-descriptions-item>
-          </el-descriptions>
-        </div>
-        <div class="detail-footer">
-          <div class="detail-section collab-section" v-if="currentDetailType === 'project' && projectCollaborators.length">
-            <div class="detail-row collab-row">
-              <span class="detail-label">协同对象</span>
-              <div class="detail-value collab-table-wrap">
-                <el-table :data="projectCollaborators" border size="small" style="width: 100%">
-                  <el-table-column label="对象" min-width="120">
-                    <template #default="{ row }">
-                      {{ row.target_type === 'dept' ? '【部门】' : (row.dept ? '【' + row.dept + '】' : '') }}{{ row.target_name }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="角色" width="90">
-                    <template #default="{ row }">
-                      <el-tag size="small" :type="row.collab_role === 'cc' ? 'info' : 'warning'">
-                        {{ row.collab_role === 'cc' ? '抄送' : '参与人' }}
-                      </el-tag>
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="状态/意见" min-width="160">
-                    <template #default="{ row }">
-                      <span v-if="row.collab_role === 'cc'">
-                        {{ row.ack_status === 'acknowledged' ? '✅ 已确认' : '⏳ 未确认' }}
-                      </span>
-                      <span v-else :title="row.opinion_text">
-                        {{ row.opinion_text ? '💬 ' + row.opinion_text : '⏳ 待提交' }}
-                      </span>
-                    </template>
-                  </el-table-column>
-                  <el-table-column v-if="hasAddedBy" label="追加人" width="100">
-                    <template #default="{ row }">
-                      {{ row.added_by || '—' }}
-                    </template>
-                  </el-table-column>
-                </el-table>
-              </div>
-            </div>
-          </div>
-          <div class="detail-section lifecycle-block" v-if="lifecycleTimeline.length > 0">
-            <div class="detail-row lifecycle-head">
-              <span class="detail-label">{{ currentDetailType === 'project' ? '协同生命周期' : '审批生命周期' }}</span>
-              <span class="detail-value lifecycle-count">共 {{ lifecycleTimeline.length }} 个节点</span>
-            </div>
-            <div class="lifecycle-timeline">
-              <div
-                class="lifecycle-node"
-                :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute }]"
-                v-for="(node, idx) in lifecycleTimeline"
-                :key="idx"
-              >
-                <div class="lc-dot"></div>
-                <div class="lc-body">
-                  <div class="lc-meta">
-                    <span class="lc-actor">{{ extractRealName(node.actor) }}</span>
-                    <span class="lc-role" v-if="node.actorRole">{{ node.actorRole }}</span>
-                    <span class="lc-action">{{ node.title }}</span>
-                    <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
-                  </div>
-                  <div class="lc-desc" v-if="node.desc">{{ node.desc }}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <template v-else>
-          <div class="detail-section" v-if="currentDetailType === 'businessTrip' && getBusinessTripApprovalChain(currentDetailItem)">
-            <div class="detail-row">
-              <span class="detail-label">审批流程</span>
-              <span class="detail-value result-chain">{{ getBusinessTripApprovalChain(currentDetailItem) }}</span>
-            </div>
-          </div>
-          <div class="detail-section" v-if="currentDetailType !== 'businessTrip' && getResultChain(currentDetailItem)">
-            <div class="detail-row">
-              <span class="detail-label">审批流程</span>
-              <span class="detail-value result-chain">{{ getResultChain(currentDetailItem) }}</span>
-            </div>
-          </div>
-          <div class="detail-section return-history-block" v-if="returnHistoryRows.length > 0">
-            <div class="detail-row return-history-head">
-              <span class="detail-label">退回记录</span>
-              <span class="detail-value return-history-count">共 {{ returnHistoryRows.length }} 次退回</span>
-            </div>
-            <div class="return-history-list">
-              <div
-                class="return-history-item"
-                v-for="(rh, idx) in returnHistoryRows"
-                :key="idx"
-              >
-                <div class="return-history-meta">
-                  <span class="return-history-who">{{ rh.returnedBy }}</span>
-                  <span class="return-history-when" v-if="rh.returnedAt">{{ rh.returnedAt }}</span>
-                </div>
-                <div class="return-history-reason">{{ rh.reason }}</div>
-              </div>
-            </div>
-          </div>
-          </template>
-          <div class="detail-section" v-if="currentAttachments.length > 0">
-            <div class="detail-row">
-              <span class="detail-label">附件</span>
-              <span class="detail-value attachment-list">
-                <a
-                  v-for="(file, i) in currentAttachments"
-                  :key="i"
-                  href="javascript:void(0)"
-                  class="attachment-link"
-                  @click.prevent="downloadAttachment(file)"
+        <div class="detail-columns">
+          <div class="detail-col-main">
+            <div class="detail-body">
+              <el-descriptions :column="2" border size="default" class="detail-descriptions">
+                <el-descriptions-item
+                  v-for="row in detailFieldRows"
+                  :key="row.label"
+                  :label="row.label"
+                  :class="{ 'return-reason-item': row.highlight }"
                 >
-                  {{ file.name }}
-                </a>
-              </span>
+                  <span :class="{ 'return-reason-text': row.highlight }">{{ row.value }}</span>
+                </el-descriptions-item>
+              </el-descriptions>
+            </div>
+            <div class="detail-section collab-section" v-if="currentDetailType === 'project' && projectCollaborators.length">
+              <div class="detail-row collab-row">
+                <span class="detail-label">协同对象</span>
+                <div class="detail-value collab-table-wrap">
+                  <el-table :data="projectCollaborators" border size="small" style="width: 100%">
+                    <el-table-column label="对象" min-width="120">
+                      <template #default="{ row }">
+                        {{ row.target_type === 'dept' ? '【部门】' : (row.dept ? '【' + row.dept + '】' : '') }}{{ row.target_name }}
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="角色" width="90">
+                      <template #default="{ row }">
+                        <el-tag size="small" :type="row.collab_role === 'cc' ? 'info' : 'warning'">
+                          {{ row.collab_role === 'cc' ? '抄送' : '参与人' }}
+                        </el-tag>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="状态/意见" min-width="160">
+                      <template #default="{ row }">
+                        <span v-if="row.collab_role === 'cc'">
+                          {{ row.ack_status === 'acknowledged' ? '✅ 已确认' : '⏳ 未确认' }}
+                        </span>
+                        <span v-else :title="row.opinion_text">
+                          {{ row.opinion_text ? '💬 ' + row.opinion_text : '⏳ 待提交' }}
+                        </span>
+                      </template>
+                    </el-table-column>
+                    <el-table-column v-if="hasAddedBy" label="追加人" width="100">
+                      <template #default="{ row }">
+                        {{ row.added_by || '—' }}
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+              </div>
+            </div>
+            <template v-if="lifecycleTimeline.length === 0">
+              <div class="detail-section" v-if="currentDetailType === 'businessTrip' && getBusinessTripApprovalChain(currentDetailItem)">
+                <div class="detail-row">
+                  <span class="detail-label">审批流程</span>
+                  <span class="detail-value result-chain">{{ getBusinessTripApprovalChain(currentDetailItem) }}</span>
+                </div>
+              </div>
+              <div class="detail-section" v-if="currentDetailType !== 'businessTrip' && getResultChain(currentDetailItem)">
+                <div class="detail-row">
+                  <span class="detail-label">审批流程</span>
+                  <span class="detail-value result-chain">{{ getResultChain(currentDetailItem) }}</span>
+                </div>
+              </div>
+              <div class="detail-section return-history-block" v-if="returnHistoryRows.length > 0">
+                <div class="detail-row return-history-head">
+                  <span class="detail-label">退回记录</span>
+                  <span class="detail-value return-history-count">共 {{ returnHistoryRows.length }} 次退回</span>
+                </div>
+                <div class="return-history-list">
+                  <div
+                    class="return-history-item"
+                    v-for="(rh, idx) in returnHistoryRows"
+                    :key="idx"
+                  >
+                    <div class="return-history-meta">
+                      <span class="return-history-who">{{ rh.returnedBy }}</span>
+                      <span class="return-history-when" v-if="rh.returnedAt">{{ rh.returnedAt }}</span>
+                    </div>
+                    <div class="return-history-reason">{{ rh.reason }}</div>
+                  </div>
+                </div>
+              </div>
+            </template>
+            <div class="detail-section" v-if="currentAttachments.length > 0">
+              <div class="detail-row">
+                <span class="detail-label">附件</span>
+                <span class="detail-value attachment-list">
+                  <a
+                    v-for="(file, i) in currentAttachments"
+                    :key="i"
+                    href="javascript:void(0)"
+                    class="attachment-link"
+                    @click.prevent="downloadAttachment(file)"
+                  >
+                    {{ file.name }}
+                  </a>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="detail-col-side" v-if="lifecycleTimeline.length > 0">
+            <div class="detail-section lifecycle-block">
+              <div class="detail-row lifecycle-head">
+                <span class="detail-label">{{ currentDetailType === 'project' ? '协同生命周期' : '审批生命周期' }}</span>
+                <span class="detail-value lifecycle-count">共 {{ lifecycleTimeline.length }} 个节点</span>
+              </div>
+              <div class="lifecycle-timeline">
+                <div
+                  class="lifecycle-node"
+                  :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute }]"
+                  v-for="(node, idx) in lifecycleTimeline"
+                  :key="idx"
+                >
+                  <div class="lc-dot"></div>
+                  <div class="lc-body">
+                    <div class="lc-meta">
+                      <span class="lc-actor">{{ extractRealName(node.actor) }}</span>
+                      <span class="lc-role" v-if="node.actorRole">{{ node.actorRole }}</span>
+                      <span class="lc-action">{{ node.title }}</span>
+                      <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
+                    </div>
+                    <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -711,7 +721,7 @@
                 <span class="lc-action">{{ node.title }}</span>
                 <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
               </div>
-              <div class="lc-desc" v-if="node.desc">{{ node.desc }}</div>
+              <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
             </div>
           </div>
         </div>
@@ -956,7 +966,6 @@ const pendingEntertainmentCount = computed(() => {
 const totalEntertainmentCount = computed(() => (isAdminComputed.value ? allEntertainmentRecords.value : entertainmentRecords.value).length + receivedCountByType('entertainment'))
 // 处理口径统一为 status 字段：接收人点「标为已处理」后后端联动置 status='已处理'，数字随之减少
 const pendingDistributedCount = computed(() => distributedRecords.value.filter(r => r.status !== '已处理').length)
-const totalDistributedCount = computed(() => distributedRecords.value.length)
 
 const pendingMeetingCount = computed(() => {
   const records = isAdminComputed.value ? allMeetingRecords.value : meetingRecords.value
@@ -981,29 +990,27 @@ const distributedManageRecords = computed(() => distributedRecords.value)
 // 仅看待处理开关：开启后表格只显示尚未处理（status !== '已处理'）的下发记录
 const distributedShowUnreadOnly = ref(false)
 
-// 子页签计数与主页签口径一致：有待处理 → 红色显示待处理数；无 → 灰色显示总数
+// 子页签计数只显示待处理数；无待办时角标为 0，模板直接隐藏
 const distributedSubTabs = computed(() => {
   const src = distributedManageRecords.value
-  const counts: Record<string, number> = {}
   const unread: Record<string, number> = {}
   let unreadAll = 0
   src.forEach(r => {
-    counts[r.applicationType] = (counts[r.applicationType] || 0) + 1
     if (r.status !== '已处理') {
       unread[r.applicationType] = (unread[r.applicationType] || 0) + 1
       unreadAll++
     }
   })
-  const mk = (name: string, label: string, icon: string, total: number, un: number) =>
-    ({ name, label, icon, badge: un > 0 ? un : total, badgeType: un > 0 ? 'red' : 'gray' })
+  const mk = (name: string, label: string, icon: string, un: number) =>
+    ({ name, label, icon, badge: un, badgeType: 'red' })
   return [
-    mk('all', '全部', '📋', src.length, unreadAll),
-    mk('leave', '请假', '📝', counts['leave'] || 0, unread['leave'] || 0),
-    mk('reimbursement', '报销', '💰', counts['reimbursement'] || 0, unread['reimbursement'] || 0),
-    mk('meeting', '会议', '📅', counts['meeting'] || 0, unread['meeting'] || 0),
-    mk('project', '协同', '📊', counts['project'] || 0, unread['project'] || 0),
-    mk('businessTrip', '出差', '✈️', counts['businessTrip'] || 0, unread['businessTrip'] || 0),
-    mk('entertainment', '招待', '🍽️', counts['entertainment'] || 0, unread['entertainment'] || 0)
+    mk('all', '全部', '📋', unreadAll),
+    mk('leave', '请假', '📝', unread['leave'] || 0),
+    mk('reimbursement', '报销', '💰', unread['reimbursement'] || 0),
+    mk('meeting', '会议', '📅', unread['meeting'] || 0),
+    mk('project', '协同', '📊', unread['project'] || 0),
+    mk('businessTrip', '出差', '✈️', unread['businessTrip'] || 0),
+    mk('entertainment', '招待', '🍽️', unread['entertainment'] || 0)
   ]
 })
 
@@ -1197,12 +1204,11 @@ const tabs = computed(() => {
     index === self.findIndex(t => t.id === item.id)
   )
 
-  // 顶部主页签角标：由各子面板回传的口径聚合——「已退回(需我修改重提) + 我收到未读未处理」为红色待办；否则灰色显示总数
+  // 顶部主页签角标：只统计需要处理的项目（已退回待重提 + 我收到未读/未处理）；无待办时角标为 0，模板直接隐藏
   const tabBadgeOf = (type: string) => {
     const p = panelBadgePayloads[type] || { appliedTotal: 0, appliedReturned: 0, receivedTotal: 0, receivedPendingUnread: 0 }
     const red = p.appliedReturned + p.receivedPendingUnread
-    const gray = p.appliedTotal + p.receivedTotal
-    return { badge: red > 0 ? red : gray, badgeType: red > 0 ? 'red' : 'gray' }
+    return { badge: red, badgeType: 'red' }
   }
   const baseTabs = [
     { name: 'leave', label: '请假申请', icon: '📝', ...tabBadgeOf('leave') },
@@ -1214,7 +1220,7 @@ const tabs = computed(() => {
   ]
 
   if (isCurrentUserZhang.value) {
-    baseTabs.push({ name: 'distributed', label: '下发管理', icon: '📨', badge: pendingDistributedCount.value > 0 ? pendingDistributedCount.value : totalDistributedCount.value, badgeType: pendingDistributedCount.value > 0 ? 'red' : 'gray' })
+    baseTabs.push({ name: 'distributed', label: '下发管理', icon: '📨', badge: pendingDistributedCount.value, badgeType: 'red' })
   }
 
   if (isAdminComputed.value || canDistribute.value) {
@@ -1433,6 +1439,11 @@ const projectCollaborators = ref<any[]>([])
 const hasAddedBy = computed(() => projectCollaborators.value.some((c: any) => c.added_by && c.added_by.toString().trim()))
 const currentDetailItem = ref<any>(null)
 const currentDetailType = ref('')
+// 详情弹窗标题按申请类型区分，避免会议/请假等共用「申请详情」导致用户误解
+const detailDialogTitle = computed(() => {
+  const typeName = getApprovalTypeName(currentDetailType.value)
+  return typeName && typeName !== currentDetailType.value ? `${typeName}详情` : '申请详情'
+})
 
 // 审批生命周期时间线：合并 approval_logs（审批动作）+ distributed_records（下发），按时间排序，
 // 形成「提交→审批动作→退回/撤回→重提→下发」完整证据链。
@@ -1495,9 +1506,18 @@ const lifecycleTimeline = computed(() => {
     leave: '请假', reimbursement: '报销', meeting: '会议', project: '协同', businessTrip: '出差', entertainment: '招待'
   }
   const nodes: any[] = []
+  // 昨天迁移写入的「历史已读补齐」process 日志只用于给下发节点补时间，不单独渲染，避免与下发节点重复
+  const backfillMap = new Map<number, string>()
+  for (const log of lifecycleLogs.value) {
+    const comment = String(log.comment || '')
+    if (String(log.action || '') !== 'process' || !comment.includes('历史已读补齐')) continue
+    const m = comment.match(/下发记录ID[:：]\s*(\d+)/)
+    if (m) backfillMap.set(Number(m[1]), log.created_at)
+  }
   for (const log of lifecycleLogs.value) {
     const action = String(log.action || '')
     if (action === 'distribute') continue // 下发展示由 distributes 单独渲染，避免重复
+    if (action === 'process' && String(log.comment || '').includes('历史已读补齐')) continue
     let label = ACTION_LABEL[action] || action
     // 协同申请生命周期中，submit 统一显示为“发起协同”
     if (currentDetailType.value === 'project' && action === 'submit') label = '发起协同'
@@ -1529,13 +1549,17 @@ const lifecycleTimeline = computed(() => {
     const target = Array.isArray(d.targetUser)
       ? d.targetUser.map((t: string) => extractRealName(t)).join('、')
       : extractRealName(d.targetUser || '')
+    const backfillTime = backfillMap.get(Number(d.id))
+    const processed = d.status === '已处理' || !!backfillTime
     nodes.push({
-      time: d.createdAt,
+      time: backfillTime || d.createdAt,
       actor: d.distributedBy,
       actorRole: '审批人/管理员',
       action: 'distribute',
       title: '下发',
-      desc: `下发给 ${target}${d.status ? `（${d.status}）` : ''}`,
+      desc: `下发给 ${target}`,
+      statusText: processed ? '已处理' : '待处理',
+      statusProcessed: processed,
       order: ACTION_ORDER.distribute,
       isDistribute: true
     })
@@ -1798,7 +1822,7 @@ const viewDistributedDetail = async (row: any, extraRows: { label: string; value
   distributedDetailVisible.value = true
 }
 
-// 合并行（一次下发多人）：补充接收人与已读汇总
+// 合并行（一次下发多人）：补充接收人与处理状态汇总
 const viewGroupDistributedDetail = (g: MyDistributedGroup) => {
   const ids = g.records.map((r: any) => Number(r.id)).filter((v: number) => Number.isFinite(v))
   const minId = ids.length ? Math.min(...ids) : ''
@@ -2764,9 +2788,9 @@ onUnmounted(() => {
   border: 1px solid rgba(76, 175, 80, 0.3);
 }
 .read-status.unread {
-  background: rgba(230, 162, 60, 0.12);
-  color: #E6A23C;
-  border: 1px solid rgba(230, 162, 60, 0.3);
+  background: rgba(244, 67, 54, 0.12);
+  color: #c62828;
+  border: 1px solid rgba(244, 67, 54, 0.3);
 }
 .read-status.partial {
   background: rgba(64, 158, 255, 0.12);
@@ -2890,6 +2914,53 @@ onUnmounted(() => {
 }
 .detail-content {
   padding: 0.5rem;
+}
+/* 所有申请详情统一：左栏表格信息、右栏生命周期。
+   注意 dialog 内容 teleport 到 body，外部 class 命中不到 scoped 样式，
+   因此把布局类挂在插槽内的 .detail-content 上，Element Plus 内部元素用 :deep 穿透。 */
+.detail-dialog-two-col :deep(.el-dialog__body) {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+.detail-content.detail-two-col {
+  padding: 8px 4px 4px;
+}
+.detail-two-col .detail-header {
+  margin-bottom: 12px;
+}
+.detail-two-col .detail-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+.detail-two-col .detail-col-main {
+  flex: 1 1 60%;
+  min-width: 0;
+}
+.detail-two-col .detail-col-side {
+  flex: 1 1 40%;
+  min-width: 340px;
+  padding-left: 16px;
+  border-left: 1px solid #ebeef5;
+}
+.detail-two-col .detail-col-main .detail-section {
+  margin-bottom: 12px;
+}
+.detail-two-col .lifecycle-block {
+  margin-top: 0;
+}
+.detail-two-col :deep(.el-descriptions__label) {
+  width: 110px;
+}
+.detail-two-col :deep(.el-descriptions__content) {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: normal;
+  word-break: break-word;
+}
+@media (max-width: 960px) {
+  .detail-two-col .detail-columns { flex-direction: column; }
+  .detail-two-col .detail-col-side { min-width: 0; width: 100%; padding-left: 0; border-left: 0; border-top: 1px solid #ebeef5; padding-top: 12px; }
 }
 .detail-header {
   display: flex;
@@ -3288,6 +3359,15 @@ onUnmounted(() => {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
+}
+.lc-desc .process-status {
+  font-weight: 600;
+}
+.lc-desc .process-status.done {
+  color: #2e7d32;
+}
+.lc-desc .process-status.todo {
+  color: #c62828;
 }
 
 /* 全站顶栏统一：图标+文字横排 */

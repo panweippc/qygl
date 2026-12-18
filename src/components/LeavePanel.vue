@@ -141,10 +141,10 @@
             <el-tag v-if="row.is_supplementary" type="warning" size="small">补录</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="已读状态" width="100" v-if="leaveSubTab === 'received'">
+        <el-table-column label="处理状态" width="100" v-if="leaveSubTab === 'received'">
           <template #default="{ row }">
-            <span v-if="getMyDistribution(row, 'leave')" :class="getDistributionRead(row, 'leave') ? 'read-status read' : 'read-status unread'">
-              {{ getDistributionRead(row, 'leave') ? '已读' : '未读' }}
+            <span v-if="getMyDistribution(row, 'leave')" :class="getDistributionStatus(row, 'leave') === '已处理' ? 'read-status read' : 'read-status unread'">
+              {{ getDistributionStatus(row, 'leave') }}
             </span>
           </template>
         </el-table-column>
@@ -308,20 +308,20 @@
               删除
             </el-button>
             <el-button
-              v-if="leaveSubTab === 'received' && getMyDistribution(row, 'leave') && !getDistributionRead(row, 'leave')"
+              v-if="leaveSubTab === 'received' && getMyDistribution(row, 'leave') && getDistributionStatus(row, 'leave') === '待处理'"
               size="small"
               type="primary"
               @click="toggleRecordRead(row, 'leave')"
             >
-              标为已读
+              标为已处理
             </el-button>
             <el-tag
-              v-if="leaveSubTab === 'received' && getMyDistribution(row, 'leave') && getDistributionRead(row, 'leave')"
+              v-if="leaveSubTab === 'received' && getMyDistribution(row, 'leave') && getDistributionStatus(row, 'leave') === '已处理'"
               type="success"
               size="small"
               effect="plain"
             >
-              已读
+              已处理
             </el-tag>
             <el-button size="small" @click="$emit('view-detail', row, 'leave')">详情</el-button>
           </div>
@@ -527,13 +527,13 @@ const receivedLeaveCount = computed(() => {
   const base = props.isAdmin ? allLeaveRecords.value : leaveRecords.value
   const received = base.filter((r: any) => !isMyLeaveApplication(r) && isReceivedLeave(r))
   const pending = received.filter(r => isPending(r)).length
-  const unread = received.filter(r => isItemDistributedToMe(r, 'leave') && !getDistributionRead(r, 'leave')).length
+  const unread = received.filter(r => isItemDistributedToMe(r, 'leave') && getDistributionStatus(r, 'leave') === '待处理').length
   return { total: received.length, pendingUnread: pending + unread }
 })
-// 「我申请的」高亮已退回条数，提示申请人需要修改重提；无退回时显示总数灰色
+// 角标只显示待处理数：「我申请的」为已退回待重提，「我收到的」为待审批/未处理下发；无待办时模板直接隐藏
 const leaveSubTabs = computed(() => [
-  { label: '我申请的', value: 'applied', badge: appliedLeaveCount.value.returned > 0 ? appliedLeaveCount.value.returned : appliedLeaveCount.value.total, badgeType: appliedLeaveCount.value.returned > 0 ? 'red' : 'gray' },
-  { label: '我收到的', value: 'received', badge: receivedLeaveCount.value.pendingUnread > 0 ? receivedLeaveCount.value.pendingUnread : receivedLeaveCount.value.total, badgeType: receivedLeaveCount.value.pendingUnread > 0 ? 'red' : 'gray' }
+  { label: '我申请的', value: 'applied', badge: appliedLeaveCount.value.returned, badgeType: 'red' },
+  { label: '我收到的', value: 'received', badge: receivedLeaveCount.value.pendingUnread, badgeType: 'red' }
 ])
 
 // 向父组件同步徽标口径，用于顶部主页签计数
@@ -576,17 +576,19 @@ const isReceivedLeave = (r: any) => {
   return false
 }
 
-// 已读/未读：从「下发给我的」记录中匹配对应下发记录，读取 read 字段
+// 处理状态：从「下发给我的」记录中匹配对应下发记录，统一以 status 为准，旧数据兼容 read 字段
 const getMyDistribution = (row: any, type: string) =>
   myDistributedRecords.value.find((d: any) =>
     Number(d.applicationId) === Number(row.id) &&
     d.applicationType === type &&
     extractRealName(d.targetUser) === extractRealName(currentUsername.value)
   ) || null
-const getDistributionRead = (row: any, type: string) => {
+const getDistributionStatus = (row: any, type: string) => {
   const d = getMyDistribution(row, type)
-  return d ? d.read === 1 : false
+  if (!d) return '待处理'
+  return d.status === '已处理' || d.read === 1 ? '已处理' : '待处理'
 }
+const getDistributionRead = (row: any, type: string) => getDistributionStatus(row, type) === '已处理'
 const toggleRecordRead = async (row: any, type: string) => {
   const d = getMyDistribution(row, type)
   if (!d) return
@@ -595,7 +597,8 @@ const toggleRecordRead = async (row: any, type: string) => {
     const res = await markDistributedRead(d.id, newRead)
     if (res.success) {
       d.read = newRead
-      ElMessage.success('已标记为已读')
+      d.status = '已处理'
+      ElMessage.success('已标记为已处理')
     } else {
       ElMessage.error(res.message || '操作失败')
     }
@@ -1309,8 +1312,8 @@ defineExpose({ fetchData })
   border: 1px solid rgba(76, 175, 80, 0.3);
 }
 .read-status.unread {
-  background: rgba(230, 162, 60, 0.12);
-  color: #E6A23C;
-  border: 1px solid rgba(230, 162, 60, 0.3);
+  background: rgba(244, 67, 54, 0.12);
+  color: #c62828;
+  border: 1px solid rgba(244, 67, 54, 0.3);
 }
 </style>

@@ -79,6 +79,30 @@ const ACTION_LABELS = {
   disable_role: '停用角色'
 };
 
+// 变更详情字段中文映射（导出 CSV 用；未命中的字段保留原始字段名）
+const FIELD_LABELS = {
+  id: '编号', ID: '编号', name: '姓名', username: '用户名', department: '部门', position: '职位',
+  email: '邮箱', phone: '手机号', address: '地址', contact: '联系人', employeeType: '员工类型',
+  entryDate: '入职日期', status: '状态', roleId: '角色', is_deleted: '是否删除',
+  applicant_name: '申请人', author: '作者', content: '内容', title: '标题', summary: '摘要',
+  description: '描述', comment: '备注', processComment: '处理意见', plan: '计划', nextPlan: '下一步计划',
+  owner: '负责人', tags: '标签', sort: '排序', pool_status: '池状态', permission_type: '权限类型',
+  categoryId: '分类编号', resourceCategoryId: '资料分类编号', project_name: '项目名称',
+  project_link: '项目链接', contractFeeStatus: '合同费用状态', remainingAmount: '剩余金额',
+  next_followup_at: '下次跟进时间', tokenVersion: '令牌版本'
+};
+
+// 把 beforeValue/afterValue（JSON 字符串或对象）格式化为可读文本，字段用中文名
+function formatChangeValue(raw) {
+  if (raw === null || raw === undefined || raw === '') return '';
+  let obj = raw;
+  if (typeof raw === 'string') {
+    try { obj = JSON.parse(raw); } catch (e) { return raw; }
+  }
+  if (typeof obj !== 'object' || obj === null) return String(obj);
+  return Object.keys(obj).map(k => `${FIELD_LABELS[k] || k}：${obj[k] ?? '（空）'}`).join('；');
+}
+
 // 获取操作日志（分页 + 筛选）
 // 普通用户：仅能查看自己的操作日志（按 userId 或 username 过滤）
 // 管理员/总经理：可查看全部，并支持按 userId 筛选
@@ -168,7 +192,7 @@ router.get('/operation-logs/export', requireRole('系统管理员', '总经理')
     const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
 
     const [rows] = await pool.query(
-      `SELECT id, username, action, module, targetName, detail, ipAddress, createdAt FROM operation_logs ${where} ORDER BY createdAt DESC`,
+      `SELECT id, username, action, module, targetName, detail, ipAddress, createdAt, beforeValue, afterValue FROM operation_logs ${where} ORDER BY createdAt DESC`,
       params
     );
 
@@ -177,7 +201,7 @@ router.get('/operation-logs/export', requireRole('系统管理员', '总经理')
       const s = String(v ?? '');
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const header = ['ID', '操作人', '操作', '模块', '对象', '详情', 'IP', '时间'];
+    const header = ['ID', '操作人', '操作', '模块', '对象', '详情', 'IP', '时间', '变更前', '变更后'];
     const lines = [header.join(',')];
     for (const r of rows) {
       lines.push([
@@ -188,7 +212,9 @@ router.get('/operation-logs/export', requireRole('系统管理员', '总经理')
         esc(r.targetName),
         esc(r.detail),
         esc(r.ipAddress),
-        esc(r.createdAt)
+        esc(r.createdAt),
+        esc(formatChangeValue(r.beforeValue)),
+        esc(formatChangeValue(r.afterValue))
       ].join(','));
     }
 

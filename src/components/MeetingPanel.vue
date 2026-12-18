@@ -125,10 +125,10 @@
           </template>
         </el-table-column>
         <el-table-column prop="submitDate" label="创建时间" width="150"></el-table-column>
-        <el-table-column label="已读状态" width="100" v-if="meetingSubTab === 'received'">
+        <el-table-column label="处理状态" width="100" v-if="meetingSubTab === 'received'">
           <template #default="{ row }">
-            <span v-if="getMyDistribution(row, 'meeting')" :class="getDistributionRead(row, 'meeting') ? 'read-status read' : 'read-status unread'">
-              {{ getDistributionRead(row, 'meeting') ? '已读' : '未读' }}
+            <span v-if="getMyDistribution(row, 'meeting')" :class="getDistributionStatus(row, 'meeting') === '已处理' ? 'read-status read' : 'read-status unread'">
+              {{ getDistributionStatus(row, 'meeting') }}
             </span>
           </template>
         </el-table-column>
@@ -187,20 +187,20 @@
                 删除
               </el-button>
               <el-button
-                v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && !getDistributionRead(row, 'meeting')"
+                v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionStatus(row, 'meeting') === '待处理'"
                 size="small"
                 type="primary"
                 @click="toggleRecordRead(row, 'meeting')"
               >
-                标为已读
+                标为已处理
               </el-button>
               <el-tag
-                v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionRead(row, 'meeting')"
+                v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionStatus(row, 'meeting') === '已处理'"
                 type="success"
                 size="small"
                 effect="plain"
               >
-                已读
+                已处理
               </el-tag>
               <el-button
                 size="small"
@@ -293,18 +293,18 @@
             </el-button>
             <span
               v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting')"
-              :class="getDistributionRead(row, 'meeting') ? 'read-status read' : 'read-status unread'"
+              :class="getDistributionStatus(row, 'meeting') === '已处理' ? 'read-status read' : 'read-status unread'"
               style="margin-right: 6px;"
             >
-              {{ getDistributionRead(row, 'meeting') ? '已读' : '未读' }}
+              {{ getDistributionStatus(row, 'meeting') }}
             </span>
             <el-button
-              v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && !getDistributionRead(row, 'meeting')"
+              v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionStatus(row, 'meeting') === '待处理'"
               size="small"
               type="primary"
               @click="toggleRecordRead(row, 'meeting')"
             >
-              标为已读
+              标为已处理
             </el-button>
             <el-button size="small" @click="$emit('view-detail', row, 'meeting')">详情</el-button>
           </div>
@@ -453,12 +453,13 @@ const receivedMeetingCount = computed(() => {
   const base = props.isAdmin ? allMeetingRecords.value : meetingRecords.value
   const received = base.filter((r: any) => !isMyMeetingApplication(r) && isReceivedMeeting(r))
   const pending = received.filter(r => isPending(r)).length
-  const unread = received.filter(r => isItemDistributedToMe(r, 'meeting') && !getDistributionRead(r, 'meeting')).length
+  const unread = received.filter(r => isItemDistributedToMe(r, 'meeting') && getDistributionStatus(r, 'meeting') === '待处理').length
   return { total: received.length, pendingUnread: pending + unread }
 })
+// 角标只显示待处理数，无待办时模板直接隐藏，不再用总数占位
 const meetingSubTabs = computed(() => [
-  { label: '我申请的', value: 'applied', badge: appliedMeetingCount.value.pending > 0 ? appliedMeetingCount.value.pending : appliedMeetingCount.value.total, badgeType: appliedMeetingCount.value.pending > 0 ? 'red' : 'gray' },
-  { label: '我收到的', value: 'received', badge: receivedMeetingCount.value.pendingUnread > 0 ? receivedMeetingCount.value.pendingUnread : receivedMeetingCount.value.total, badgeType: receivedMeetingCount.value.pendingUnread > 0 ? 'red' : 'gray' }
+  { label: '我申请的', value: 'applied', badge: appliedMeetingCount.value.pending, badgeType: 'red' },
+  { label: '我收到的', value: 'received', badge: receivedMeetingCount.value.pendingUnread, badgeType: 'red' }
 ])
 const meetingDateType = ref('range')
 const meetingDateRange = ref([])
@@ -555,17 +556,19 @@ const canResubmitDelete = (row: any) => isWithdrawnOrDraft(row) && (props.isAdmi
 
 watch(() => props.subTab, (v: string) => { if (v) meetingSubTab.value = v })
 
-// 已读/未读：从「下发给我的」记录中匹配对应下发记录，读取 read 字段
+// 处理状态：从「下发给我的」记录中匹配对应下发记录，统一以 status 为准，旧数据兼容 read 字段
 const getMyDistribution = (row: any, type: string) =>
   myDistributedRecords.value.find((d: any) =>
     Number(d.applicationId) === Number(row.id) &&
     d.applicationType === type &&
     extractRealName(d.targetUser) === extractRealName(currentUsername.value)
   ) || null
-const getDistributionRead = (row: any, type: string) => {
+const getDistributionStatus = (row: any, type: string) => {
   const d = getMyDistribution(row, type)
-  return d ? d.read === 1 : false
+  if (!d) return '待处理'
+  return d.status === '已处理' || d.read === 1 ? '已处理' : '待处理'
 }
+const getDistributionRead = (row: any, type: string) => getDistributionStatus(row, type) === '已处理'
 const toggleRecordRead = async (row: any, type: string) => {
   const d = getMyDistribution(row, type)
   if (!d) return
@@ -574,7 +577,8 @@ const toggleRecordRead = async (row: any, type: string) => {
     const res = await markDistributedRead(d.id, newRead)
     if (res.success) {
       d.read = newRead
-      ElMessage.success('已标记为已读')
+      d.status = '已处理'
+      ElMessage.success('已标记为已处理')
     } else {
       ElMessage.error(res.message || '操作失败')
     }
@@ -1209,9 +1213,9 @@ defineExpose({ fetchData })
   border: 1px solid rgba(76, 175, 80, 0.3);
 }
 .read-status.unread {
-  background: rgba(230, 162, 60, 0.12);
-  color: #E6A23C;
-  border: 1px solid rgba(230, 162, 60, 0.3);
+  background: rgba(244, 67, 54, 0.12);
+  color: #c62828;
+  border: 1px solid rgba(244, 67, 54, 0.3);
 }
 .sub-tab-badge {
   display: inline-block;
