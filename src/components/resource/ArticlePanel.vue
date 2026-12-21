@@ -5,7 +5,7 @@
         <template #prefix><span>🔍</span></template>
       </el-input>
       <el-button size="small" type="primary" @click="search">搜索</el-button>
-      <el-button v-if="!props.all" size="small" type="primary" @click="openNewArticle">写文章</el-button>
+      <el-button v-if="canWriteHere" size="small" type="primary" @click="openNewArticle">写文章</el-button>
     </div>
 
     <div class="article-list" v-loading="loading">

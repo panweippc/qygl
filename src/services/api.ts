@@ -1028,6 +1028,55 @@ export const getDistributedByMe = async (distributedBy: string): Promise<ApiResp
   return response.data;
 };
 
+// ===== 申请知会（与下发体系分离：知会=仅告知+需确认知悉，不产生二次审批）=====
+export interface ApplicationNotice {
+  id?: number;
+  applicationId: number;
+  applicationType: string;
+  applicant: string;
+  notifiedBy: string;
+  targetUser: string;
+  noticeText?: string;
+  detail?: string;
+  status?: string;
+  processComment?: string;
+  createdAt?: string;
+  processedAt?: string;
+}
+
+export const addApplicationNotice = async (data: {
+  applicationId: number;
+  applicationType: string;
+  applicant: string;
+  notifiedBy: string;
+  targets: string[];
+  noticeText?: string;
+  detail?: string;
+}): Promise<ApiResponse<{ ids: number[] }>> => {
+  const response = await api.post('/application-notices', data);
+  return response.data;
+};
+
+export const getMyApplicationNotices = async (): Promise<ApiResponse<ApplicationNotice[]>> => {
+  const response = await api.get('/application-notices/mine');
+  return response.data;
+};
+
+export const getApplicationNoticesByNotifier = async (notifiedBy: string): Promise<ApiResponse<ApplicationNotice[]>> => {
+  const response = await api.get(`/application-notices/by-notifier/${notifiedBy}`);
+  return response.data;
+};
+
+export const getAllApplicationNotices = async (): Promise<ApiResponse<ApplicationNotice[]>> => {
+  const response = await api.get('/application-notices/all');
+  return response.data;
+};
+
+export const processApplicationNotice = async (id: number, processComment?: string): Promise<ApiResponse> => {
+  const response = await api.post(`/application-notices/${id}/process`, { processComment: processComment || '' });
+  return response.data;
+};
+
 // 招待申请管理
 export const getEntertainmentExpenses = async (): Promise<ApiResponse<any[]>> => {
   const response = await api.get('/entertainment-expenses');

@@ -193,8 +193,8 @@ const todoStats = computed(() => {
   }
   if (isApprover.value) {
     return [
-      { label: '待我审批', value: summary.value.todoTotal },
       { label: '我发起的', value: summary.value.myTotal },
+      { label: '待我审批', value: summary.value.todoTotal },
       { label: '已审批', value: summary.value.doneTotal }
     ]
   }

@@ -30,12 +30,37 @@
           <div v-if="weather" class="greet-icon" v-html="weatherIcon(weather.code)"></div>
         </div>
 
-        <!-- 动态公告（公告栏，唯一入口；同一公告只在此处出现一次） -->
+        <!-- 动态公告 / 更新日志（Tab 切换，同一面板；版本号自动读取） -->
         <div class="announce-board">
-          <div class="board-head">
-            <h2 class="board-title">动态公告</h2>
-            <span class="board-sub">{{ todayText }}</span>
+          <div class="board-tabs">
+            <button class="board-tab" :class="{ active: infoTab === 'announce' }" @click="infoTab = 'announce'">动态公告</button>
+            <button class="board-tab" :class="{ active: infoTab === 'changelog' }" @click="switchToChangelog">更新日志</button>
+            <span class="board-version" v-if="infoTab === 'changelog' && appStatus.version">当前版本 {{ appStatus.version }}</span>
+            <button class="board-manage" v-if="infoTab === 'changelog'" title="仅管理员可维护" @click="openChangelogManage">维护</button>
+            <span class="board-sub" v-else>{{ todayText }}</span>
           </div>
+
+          <!-- 更新日志列表 -->
+          <div v-if="infoTab === 'changelog'" class="changelog-list">
+            <div v-if="!changelogs.length" class="announce-empty">暂无更新日志</div>
+            <div
+              class="cl-item"
+              v-for="c in changelogs"
+              :key="c.id"
+            >
+              <div class="cl-head">
+                <span class="cl-ver">{{ c.version }}</span>
+                <span class="cl-type" :class="'clt-' + c.changeType">{{ c.changeType }}</span>
+                <span v-if="c.isTop" class="cl-top">置顶</span>
+                <span class="cl-date">{{ c.publishDate }}</span>
+              </div>
+              <div class="cl-title" v-if="c.title">{{ c.title }}</div>
+              <div class="cl-content" v-if="c.content">{{ c.content }}</div>
+            </div>
+          </div>
+
+          <!-- 动态公告（原有内容，仅公告 Tab 显示） -->
+          <template v-if="infoTab === 'announce'">
           <!-- 置顶公告：永远固定在顶部，不参与跑马灯滚动 -->
           <div v-if="pinned.length" class="announce-pinned">
             <div
@@ -91,6 +116,7 @@
           <div v-if="announcements.length" class="announce-foot">
             {{ marqueeOn ? '滚动播报中 · 鼠标悬停可暂停' : '登录后可查看全部公告' }}
           </div>
+          </template>
         </div>
 
       </div>
@@ -126,6 +152,91 @@
       </div>
       <template #footer>
         <el-button @click="announceVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 更新日志维护（登录页隐藏入口：管理员账号+密码验证后 CRUD） -->
+    <el-dialog
+      v-model="changelogManageVisible"
+      title="更新日志维护"
+      width="720px"
+      align-center
+      append-to-body
+    >
+      <!-- 验证区 -->
+      <div v-if="!changelogAuthed" class="cl-auth">
+        <p class="forgot-lead">更新日志仅系统管理员可维护。请输入管理员账号与密码验证身份。</p>
+        <el-input v-model="clAdminUser" placeholder="管理员账号（如：管理员）" style="margin-bottom:12px" />
+        <el-input v-model="clAdminPwd" type="password" placeholder="管理员密码" show-password @keyup.enter="authChangelogManage" />
+        <div class="cl-auth-err" v-if="clAuthError">{{ clAuthError }}</div>
+      </div>
+      <!-- 维护区 -->
+      <div v-else class="cl-manage">
+        <div class="cl-manage-bar">
+          <el-button type="primary" size="small" @click="openClEdit(null)">+ 新增日志</el-button>
+          <span class="cl-manage-hint">共 {{ clManageList.length }} 条 · 版本号默认带出当前版本 {{ appStatus.version || '' }}</span>
+        </div>
+        <div class="cl-manage-list">
+          <div class="cl-manage-row" v-for="c in clManageList" :key="c.id">
+            <div class="cl-mr-main">
+              <span class="cl-ver">{{ c.version }}</span>
+              <span class="cl-type" :class="'clt-' + c.change_type">{{ c.change_type }}</span>
+              <span v-if="c.is_top" class="cl-top">置顶</span>
+              <span v-if="!c.is_published" class="cl-draft">草稿</span>
+              <span class="cl-mr-title">{{ c.title || (c.content || '').split('\n')[0] }}</span>
+              <span class="cl-date">{{ c.publish_date }}</span>
+            </div>
+            <div class="cl-mr-ops">
+              <el-button link type="primary" size="small" @click="openClEdit(c)">编辑</el-button>
+              <el-button link type="danger" size="small" @click="deleteClItem(c)">删除</el-button>
+            </div>
+          </div>
+          <div v-if="!clManageList.length" class="announce-empty">暂无日志，点「新增日志」创建</div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button v-if="changelogAuthed" @click="changelogManageVisible = false">关闭</el-button>
+        <el-button v-else @click="changelogManageVisible = false">取消</el-button>
+        <el-button v-if="!changelogAuthed" type="primary" :loading="clAuthLoading" @click="authChangelogManage">验证并进入</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 更新日志编辑（新增/修改） -->
+    <el-dialog
+      v-model="clEditVisible"
+      :title="clEditForm.id ? '编辑更新日志' : '新增更新日志'"
+      width="560px"
+      align-center
+      append-to-body
+    >
+      <el-form :model="clEditForm" label-width="90px">
+        <el-form-item label="版本号">
+          <el-input v-model="clEditForm.version" placeholder="如 v1.2.130" />
+        </el-form-item>
+        <el-form-item label="更新标题">
+          <el-input v-model="clEditForm.title" placeholder="如：审批生命周期优化" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="clEditForm.change_type" style="width:100%">
+            <el-option v-for="t in CL_TYPES" :key="t" :label="t" :value="t" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="发布日期">
+          <el-date-picker v-model="clEditForm.publish_date" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width:100%" />
+        </el-form-item>
+        <el-form-item label="更新内容">
+          <el-input v-model="clEditForm.content" type="textarea" :rows="6" placeholder="每行一条改动" />
+        </el-form-item>
+        <el-form-item label="置顶">
+          <el-switch v-model="clEditForm.is_top" />
+        </el-form-item>
+        <el-form-item label="立即发布">
+          <el-switch v-model="clEditForm.is_published" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="clEditVisible = false">取消</el-button>
+        <el-button type="primary" :loading="clSaveLoading" @click="saveClItem">保存</el-button>
       </template>
     </el-dialog>
 
@@ -484,6 +595,141 @@ const announcements = ref<any[]>([])
 const announceVisible = ref(false)
 const announceDetail = ref('')
 const activeAnnounce = ref<any>({})
+
+// ===== 登录页左侧面板：更新日志（免鉴权公开读取 + 登录页隐藏入口维护） =====
+const infoTab = ref<'announce' | 'changelog'>('announce')
+const changelogs = ref<any[]>([])
+const changelogLoaded = ref(false)
+const CL_TYPES = ['新增', '优化', '修复', '调整', '运维', '文档', '其他']
+
+async function loadChangelogs() {
+  try {
+    const resp = await fetch('/api/public/changelogs?limit=30', { cache: 'no-store' })
+    const json = await resp.json()
+    if (json.success) changelogs.value = json.data || []
+  } catch (e) { /* 公开接口异常不影响登录 */ }
+  finally { changelogLoaded.value = true }
+}
+function switchToChangelog() {
+  infoTab.value = 'changelog'
+  if (!changelogLoaded.value) loadChangelogs()
+}
+
+// —— 维护入口：管理员账号+密码验证 ——
+const changelogManageVisible = ref(false)
+const changelogAuthed = ref(false)
+const clAdminUser = ref('')
+const clAdminPwd = ref('')
+const clAuthError = ref('')
+const clAuthLoading = ref(false)
+const clManageList = ref<any[]>([])
+
+// 管理接口统一携带管理员凭据
+function clCredentialBody(extra: any = {}) {
+  return { adminUser: clAdminUser.value.trim(), adminPassword: clAdminPwd.value, ...extra }
+}
+async function clRequest(url: string, options: RequestInit = {}) {
+  const resp = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  })
+  return resp.json()
+}
+
+function openChangelogManage() {
+  changelogManageVisible.value = true
+  clAuthError.value = ''
+  if (!changelogAuthed.value) {
+    clAdminUser.value = ''
+    clAdminPwd.value = ''
+  }
+}
+async function authChangelogManage() {
+  if (!clAdminUser.value.trim() || !clAdminPwd.value) {
+    clAuthError.value = '请输入管理员账号和密码'
+    return
+  }
+  clAuthLoading.value = true
+  clAuthError.value = ''
+  try {
+    // 用 list 接口做验证：账号密码正确才返回数据
+    const json = await clRequest('/api/public/changelog-manage/list', {
+      method: 'POST', body: JSON.stringify(clCredentialBody()),
+    })
+    if (json.success) {
+      changelogAuthed.value = true
+      clManageList.value = json.data || []
+      ElMessage.success('验证通过')
+    } else {
+      clAuthError.value = json.message || '验证失败'
+    }
+  } catch (e) {
+    clAuthError.value = '验证失败，请稍后重试'
+  } finally {
+    clAuthLoading.value = false
+  }
+}
+
+// —— 编辑 / 新增 / 保存 / 删除 ——
+const clEditVisible = ref(false)
+const clSaveLoading = ref(false)
+const clEditForm = ref<any>({ id: null, version: '', title: '', change_type: '优化', publish_date: '', content: '', is_top: false, is_published: true })
+function openClEdit(item: any) {
+  clEditForm.value = item
+    ? { id: item.id, version: item.version || '', title: item.title || '', change_type: item.change_type || '优化', publish_date: item.publish_date || '', content: item.content || '', is_top: !!item.is_top, is_published: !!item.is_published }
+    : { id: null, version: appStatus.value.version || '', title: '', change_type: '优化', publish_date: new Date().toISOString().slice(0, 10), content: '', is_top: false, is_published: true }
+  clEditVisible.value = true
+}
+async function saveClItem() {
+  if (!clEditForm.value.version.trim()) { ElMessage.warning('请填写版本号'); return }
+  clSaveLoading.value = true
+  try {
+    const body = clCredentialBody({
+      version: clEditForm.value.version.trim(),
+      title: clEditForm.value.title,
+      change_type: clEditForm.value.change_type,
+      publish_date: clEditForm.value.publish_date,
+      content: clEditForm.value.content,
+      is_top: clEditForm.value.is_top,
+      is_published: clEditForm.value.is_published,
+    })
+    const isEdit = !!clEditForm.value.id
+    const json = await clRequest(
+      isEdit ? `/api/public/changelog-manage/${clEditForm.value.id}` : '/api/public/changelog-manage',
+      { method: isEdit ? 'PUT' : 'POST', body: JSON.stringify(body) }
+    )
+    if (json.success) {
+      ElMessage.success(isEdit ? '已更新' : '已新增')
+      clEditVisible.value = false
+      // 刷新管理列表 + 公开列表
+      const list = await clRequest('/api/public/changelog-manage/list', { method: 'POST', body: JSON.stringify(clCredentialBody()) })
+      if (list.success) clManageList.value = list.data || []
+      await loadChangelogs()
+    } else {
+      ElMessage.error(json.message || '保存失败')
+    }
+  } catch (e) {
+    ElMessage.error('保存失败，请稍后重试')
+  } finally {
+    clSaveLoading.value = false
+  }
+}
+async function deleteClItem(item: any) {
+  try {
+    await ElMessageBox.confirm(`确认删除 ${item.version} 这条更新日志？`, '提示', { type: 'warning' })
+    const json = await clRequest(`/api/public/changelog-manage/${item.id}`, {
+      method: 'DELETE', body: JSON.stringify(clCredentialBody()),
+    })
+    if (json.success) {
+      ElMessage.success('已删除')
+      const list = await clRequest('/api/public/changelog-manage/list', { method: 'POST', body: JSON.stringify(clCredentialBody()) })
+      if (list.success) clManageList.value = list.data || []
+      await loadChangelogs()
+    } else {
+      ElMessage.error(json.message || '删除失败')
+    }
+  } catch (e) { /* 用户取消 */ }
+}
 
 const todayText = (() => {
   const d = new Date()

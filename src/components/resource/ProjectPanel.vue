@@ -2,7 +2,7 @@
   <div class="project-panel">
     <div class="pp-toolbar">
       <span class="pp-title">{{ all ? '全部' : (categoryId !== null ? '「' + categoryName + '」' : '未分类') }}项目信息 <span class="count-badge">{{ visibleProjects.length }}</span></span>
-      <el-button v-if="!all" type="primary" size="small" @click="openAddProject">新增项目</el-button>
+      <el-button v-if="canAddHere" type="primary" size="small" @click="openAddProject">新增项目</el-button>
     </div>
 
     <el-alert
@@ -114,15 +114,25 @@
           </el-form-item>
         </div>
         <el-form-item label="起止时间">
-          <el-date-picker
-            v-model="addForm.dateRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            style="width:100%"
-          />
+          <div class="date-range-row">
+            <el-date-picker
+              v-model="addForm.dateRange[0]"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="开始日期"
+              :disabled-date="(d: Date) => isDateAfterRange(d, addForm.dateRange[1])"
+              class="date-picker-item"
+            />
+            <span class="date-range-sep">至</span>
+            <el-date-picker
+              v-model="addForm.dateRange[1]"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="结束日期"
+              :disabled-date="(d: Date) => isDateBeforeRange(d, addForm.dateRange[0])"
+              class="date-picker-item"
+            />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -170,15 +180,25 @@
           </el-form-item>
         </div>
         <el-form-item label="起止时间">
-          <el-date-picker
-            v-model="editForm.dateRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            style="width:100%"
-          />
+          <div class="date-range-row">
+            <el-date-picker
+              v-model="editForm.dateRange[0]"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="开始日期"
+              :disabled-date="(d: Date) => isDateAfterRange(d, editForm.dateRange[1])"
+              class="date-picker-item"
+            />
+            <span class="date-range-sep">至</span>
+            <el-date-picker
+              v-model="editForm.dateRange[1]"
+              type="date"
+              value-format="YYYY-MM-DD"
+              placeholder="结束日期"
+              :disabled-date="(d: Date) => isDateBeforeRange(d, editForm.dateRange[0])"
+              class="date-picker-item"
+            />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -301,6 +321,17 @@ const joinLinks = (links: string[]): string => {
   return out.join('\n')
 }
 
+// 起止时间用两个独立日期选择器：各自可翻月翻年，天然支持跨月/跨年。
+// 联动仅做「开始不晚于结束、结束不早于开始」的禁用约束。
+const isDateAfterRange = (date: Date, end: string): boolean => {
+  if (!end) return false
+  return date.getTime() > new Date(end).getTime()
+}
+const isDateBeforeRange = (date: Date, start: string): boolean => {
+  if (!start) return false
+  return date.getTime() < new Date(start).getTime()
+}
+
 const validNames = computed(() => new Set(categoryOptions.value.map(c => c.name)))
 
 const visibleProjects = computed(() => {
@@ -327,13 +358,13 @@ const loadMembers = async () => {
 }
 
 const addDialogVisible = ref(false)
-const addForm = ref({ name: '', description: '', links: [''] as string[], categoryName: '', manager: [] as string[], status: '未开始', progress: 0, stage: 0, dateRange: [] as string[] })
+const addForm = ref({ name: '', description: '', links: [''] as string[], categoryName: '', manager: [] as string[], status: '未开始', progress: 0, stage: 0, dateRange: ['', ''] as string[] })
 const openAddProject = () => {
   addForm.value = {
     name: '', description: '', links: [''],
     categoryName: props.categoryId !== null ? props.categoryName : '',
     manager: [currentUsername.value],
-    status: '未开始', progress: 0, dateRange: []
+    status: '未开始', progress: 0, dateRange: ['', '']
   }
   addDialogVisible.value = true
 }
@@ -361,7 +392,7 @@ const submitAddProject = async () => {
 }
 
 const editDialogVisible = ref(false)
-const editForm = ref({ id: 0, name: '', description: '', links: [''] as string[], manager: [] as string[], status: '未开始', progress: 0, stage: 0, dateRange: [] as string[] })
+const editForm = ref({ id: 0, name: '', description: '', links: [''] as string[], manager: [] as string[], status: '未开始', progress: 0, stage: 0, dateRange: ['', ''] as string[] })
 const editProject = (project: any) => {
   const links = splitLinks(project.project_link)
   editForm.value = {
@@ -373,7 +404,12 @@ const editProject = (project: any) => {
     status: project.status || '未开始',
     progress: Number(project.progress) || 0,
     stage: nearestStageValue(project.progress),
-    dateRange: [project.start_date, project.end_date].filter(Boolean)
+    // 起止时间拆成两个独立 date 选择器，回显恒为两元素数组；任一日期缺失时用另一端补齐，
+    // 保证 v-model 绑定 dateRange[0]/[1] 有值（独立选择器各自可翻月翻年，支持跨月跨年）。
+    dateRange: [
+      project.start_date || project.end_date || '',
+      project.end_date || project.start_date || ''
+    ]
   }
   editDialogVisible.value = true
 }
@@ -453,6 +489,9 @@ onMounted(() => { refreshRole(); loadProjects(); loadCategories(); loadMembers()
 .stage-tag { font-size: 0.78rem; color: #fff; background: #2E6FB8; padding: 0.1rem 0.5rem; border-radius: 10px; font-weight: 600; white-space: nowrap; }
 .project-manager { font-size: 0.8rem; color: #1E5AA8; margin-bottom: 0.4rem; }
 .form-row { display: flex; gap: 1rem; }
+.date-range-row { display: flex; align-items: center; gap: 0.5rem; width: 100%; }
+.date-picker-item { flex: 1; min-width: 0; }
+.date-range-sep { color: #909399; flex: none; }
 .project-link { display: flex; flex-direction: column; gap: 0.25rem; }
 .project-link a { color: #1E5AA8; text-decoration: none; font-size: 0.8rem; word-break: break-all; }
 .project-link a:hover { text-decoration: underline; }

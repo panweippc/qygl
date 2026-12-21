@@ -1303,7 +1303,18 @@ router.get('/approval-logs', async (req, res) => {
       // distributed_records 表或字段异常不影响主时间线
       console.error('查询关联下发记录失败(可忽略):', e && e.message);
     }
-    res.json({ success: true, data: logs, distributes });
+    let notices = [];
+    try {
+      const [nr] = await pool.execute(
+        'SELECT * FROM application_notices WHERE applicationType = ? AND applicationId = ? ORDER BY createdAt ASC, id ASC',
+        [type, id]
+      );
+      notices = nr;
+    } catch (e) {
+      // application_notices 表或字段异常不影响主时间线
+      console.error('查询关联知会记录失败(可忽略):', e && e.message);
+    }
+    res.json({ success: true, data: logs, distributes, notices });
   } catch (error) {
     console.error('查询审批日志失败:', error);
     res.status(500).json({ success: false, message: '查询审批日志失败' });

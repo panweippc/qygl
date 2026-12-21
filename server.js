@@ -80,6 +80,8 @@ import userProfileRouter from './server/routes/user-profile.js';
 import backupRouter from './server/routes/backup.js';
 import monitorRouter from './server/routes/monitor.js';
 import announcementsRouter, { ensureAnnouncementsSchema } from './server/routes/announcements.js';
+import changelogRouter from './server/routes/changelog.js';
+import noticesRouter from './server/routes/notices.js';
 import aiRouter from './server/routes/ai.js';
 import searchRouter from './server/routes/search.js';
 import { requireAuth } from './server/middleware/requireAuth.js';
@@ -343,6 +345,8 @@ app.use('/api', userProfileRouter);
 app.use('/api', backupRouter);
 app.use('/api', monitorRouter);
 app.use('/api', announcementsRouter);
+app.use('/api', changelogRouter);
+app.use('/api', noticesRouter);
 app.use('/api/ai', aiRouter);
 // H3: 上传文件静态服务 - 危险类型（html/svg等）强制下载而非渲染，防存储型XSS
 const DANGEROUS_UPLOAD_EXT = /\.(html?|svg|xml|swf|js|mjs)$/i;

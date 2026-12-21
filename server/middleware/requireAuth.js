@@ -9,7 +9,13 @@ const PUBLIC_PATHS = [
   { method: 'GET', path: '/public/announcements', prefix: true },
   { method: 'GET', path: '/public/overview' },
   { method: 'GET', path: '/public/admin-contact' },
-  { method: 'GET', path: '/public/holidays' }
+  { method: 'GET', path: '/public/holidays' },
+  { method: 'GET', path: '/public/changelogs' },
+  // 更新日志管理端（登录页隐藏入口）：路由内部以「管理员账号+密码」硬校验，不走 token
+  { method: 'GET', path: '/public/changelog-manage', prefix: true },
+  { method: 'POST', path: '/public/changelog-manage', prefix: true },
+  { method: 'PUT', path: '/public/changelog-manage', prefix: true },
+  { method: 'DELETE', path: '/public/changelog-manage', prefix: true }
 ];
 
 const isPublic = (method, path) => PUBLIC_PATHS.some(p => {

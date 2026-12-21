@@ -129,7 +129,11 @@
         </el-table-column>
         <el-table-column prop="status" label="审批状态" width="120">
           <template #default="{ row }">
-            <span :class="['status-tag', getStatusClass(row.status)]">
+            <span v-if="isNoticeRow(row)" class="status-tag status-notice">
+              <span class="status-dot"></span>
+              知会
+            </span>
+            <span v-else :class="['status-tag', getStatusClass(row.status)]">
               <span class="status-dot"></span>
               {{ getStatusText(row.status) }}
               <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
@@ -143,8 +147,8 @@
         </el-table-column>
         <el-table-column label="处理状态" width="100" v-if="leaveSubTab === 'received'">
           <template #default="{ row }">
-            <span v-if="getMyDistribution(row, 'leave')" :class="getDistributionStatus(row, 'leave') === '已处理' ? 'read-status read' : 'read-status unread'">
-              {{ getDistributionStatus(row, 'leave') }}
+            <span v-if="getReceivedProcessStatus(row)" :class="getReceivedProcessStatus(row) === '已处理' ? 'read-status read' : 'read-status unread'">
+              {{ getReceivedProcessStatus(row) }}
             </span>
           </template>
         </el-table-column>
@@ -175,6 +179,21 @@
         <el-table-column label="操作" width="260" align="center" header-align="center">
           <template #default="{ row }">
             <div class="action-group">
+              <!-- 知会行：处理/已处理 + 知会详情，不复用审批/下发按钮 -->
+              <template v-if="isNoticeRow(row)">
+                <el-button
+                  v-if="getNoticeStatus(row) !== '已处理'"
+                  size="small"
+                  type="primary"
+                  @click="$emit('process-notice', row._notice)"
+                  class="action-btn-small"
+                >
+                  处理
+                </el-button>
+                <el-tag v-else type="success" size="small" effect="plain">已处理</el-tag>
+                <el-button size="small" @click="$emit('view-notice-detail', row._notice)" class="view-btn">详情</el-button>
+              </template>
+              <template v-else>
               <el-button
                 v-if="row.status === '审批中' && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))"
                 size="small"
@@ -233,6 +252,7 @@
               >
                 详情
               </el-button>
+              </template>
             </div>
           </template>
         </el-table-column>
@@ -243,7 +263,8 @@
       <div class="record-card" v-for="row in filteredLeaveRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <span v-if="isNoticeRow(row)" class="card-status status-notice">知会</span>
+          <span v-else :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
         </div>
         <div class="card-body">
           <div class="card-row">
@@ -266,6 +287,19 @@
         <div class="card-footer">
           <span class="card-date">{{ row.submitDate }}</span>
           <div class="card-actions">
+            <template v-if="isNoticeRow(row)">
+              <el-button
+                v-if="getNoticeStatus(row) !== '已处理'"
+                size="small"
+                type="primary"
+                @click="$emit('process-notice', row._notice)"
+              >
+                处理
+              </el-button>
+              <el-tag v-else type="success" size="small" effect="plain">已处理</el-tag>
+              <el-button size="small" @click="$emit('view-notice-detail', row._notice)">详情</el-button>
+            </template>
+            <template v-else>
             <el-button
               v-if="row.status === '审批中' && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))"
               size="small"
@@ -324,6 +358,7 @@
               已处理
             </el-tag>
             <el-button size="small" @click="$emit('view-detail', row, 'leave')">详情</el-button>
+            </template>
           </div>
         </div>
       </div>
@@ -450,6 +485,7 @@ const props = defineProps<{
   approverEmployees: any[]
   allDistributedRecords: any[]
   subTab: string
+  noticeRecords: any[]
 }>()
 
 const emit = defineEmits<{
@@ -459,6 +495,8 @@ const emit = defineEmits<{
   'terminate': [row: any, type: string]
   'distribute': [row: any, type: string]
   'view-detail': [row: any, type: string]
+  'process-notice': [row: any]
+  'view-notice-detail': [row: any]
 }>()
 
 const leaveFilter = ref('all')
@@ -514,6 +552,53 @@ const leaveApplicants = computed(() => {
 })
 
 const leaveSubTab = ref(props.subTab || 'applied')
+
+// ===== 知会虚拟行：把「知会给我的」请假记录转成与请假行同结构的虚拟行，注入「我收到的」=====
+// 知会与下发彻底分离：知会=仅告知+确认知悉；操作列按 _source 区分，不复用审批/下发按钮
+const parseNoticeDetail = (detail: any): any => {
+  if (!detail) return {}
+  if (typeof detail === 'object') return detail
+  try { return JSON.parse(detail) } catch { return {} }
+}
+const noticeVirtualRows = computed(() =>
+  (props.noticeRecords || [])
+    .filter((n: any) => n.applicationType === 'leave')
+    .map((n: any) => {
+      const d = parseNoticeDetail(n.detail)
+      return {
+        id: 'notice-' + n.id,
+        seqNo: n.applicationId,
+        application_code: n.applicationId,
+        applicant: n.applicant,
+        leaveType: d.leaveType || '',
+        startDate: d.startDate || '',
+        endDate: d.endDate || '',
+        days: d.days || '',
+        halfDayPeriod: d.halfDayPeriod || '',
+        reason: d.reason || '',
+        status: '已批准',
+        approver: n.notifiedBy,
+        submitDate: (n.createdAt || '').substring(0, 10),
+        _source: 'notice',
+        _notice: n
+      }
+    })
+)
+const isNoticeRow = (row: any) => row?._source === 'notice'
+const getNoticeStatus = (row: any) => isNoticeRow(row)
+  ? (row._notice?.status === '已处理' ? '已处理' : '待处理')
+  : ''
+// 「我收到的」处理状态统一口径：知会→知会状态；下发→下发状态；
+// 待我审批/我参与审批的普通申请→审批中为「待处理」、终态为「已处理」。
+const getReceivedProcessStatus = (row: any): string => {
+  if (isNoticeRow(row)) return getNoticeStatus(row)
+  if (getMyDistribution(row, 'leave')) return getDistributionStatus(row, 'leave')
+  const me = extractRealName(currentUsername.value)
+  const isMyApproval = extractRealName(row.approver) === me || !!(row.result && row.result.includes(me + ':'))
+  if (isMyApproval) return isPending(row) ? '待处理' : '已处理'
+  return ''
+}
+
 const appliedLeaveCount = computed(() => {
   const base = props.isAdmin ? allLeaveRecords.value : leaveRecords.value
   const applied = base.filter(isMyLeaveApplication)
@@ -528,7 +613,9 @@ const receivedLeaveCount = computed(() => {
   const received = base.filter((r: any) => !isMyLeaveApplication(r) && isReceivedLeave(r))
   const pending = received.filter(r => isPending(r)).length
   const unread = received.filter(r => isItemDistributedToMe(r, 'leave') && getDistributionStatus(r, 'leave') === '待处理').length
-  return { total: received.length, pendingUnread: pending + unread }
+  // 第三路：待我知会（请假类型未处理知会数），与待审批/待处理下发合并为统一红色角标
+  const noticePending = noticeVirtualRows.value.filter(r => getNoticeStatus(r) === '待处理').length
+  return { total: received.length + noticeVirtualRows.value.length, pendingUnread: pending + unread + noticePending }
 })
 // 角标只显示待处理数：「我申请的」为已退回待重提，「我收到的」为待审批/未处理下发；无待办时模板直接隐藏
 const leaveSubTabs = computed(() => [
@@ -616,6 +703,8 @@ const filteredLeaveRecords = computed(() => {
     records = records.filter(isMyLeaveApplication)
   } else if (leaveSubTab.value === 'received') {
     records = records.filter((r: any) => !isMyLeaveApplication(r) && isReceivedLeave(r))
+    // 合并我收到的知会虚拟行（与申请行同列表，靠 _source 区分操作列）
+    records = [...records, ...noticeVirtualRows.value]
   }
 
   if (props.searchKeyword) {
@@ -1039,6 +1128,13 @@ defineExpose({ fetchData })
   background: rgba(76, 175, 80, 0.1);
   color: #4CAF50;
   border: 1px solid rgba(76, 175, 80, 0.3);
+}
+/* 知会状态标签：蓝色系，与审批状态区分 */
+.status-tag.status-notice,
+.card-status.status-notice {
+  background: rgba(64, 158, 255, 0.1);
+  color: #409EFF;
+  border: 1px solid rgba(64, 158, 255, 0.3);
 }
 .status-tag.status-rejected {
   background: rgba(244, 67, 54, 0.1);

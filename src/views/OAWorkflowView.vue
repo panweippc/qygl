@@ -93,10 +93,13 @@
                 :approverEmployees="approverEmployees"
                 :allDistributedRecords="allDistributedRecords"
                 :subTab="defaultSubTab"
+                :noticeRecords="noticeRecords"
                 @approve="openApprovalDialog"
                 @terminate="terminateProcess"
                 @view-detail="viewDetail"
                 @stat-update="updateStats"
+                @process-notice="openNoticeProcess"
+                @view-notice-detail="viewNoticeDetail"
               />
             </div>
 
@@ -311,6 +314,7 @@
               </div>
             </div>
 
+            <!-- 知会给我的：仅告知+确认知悉，不进入审批流程 -->
             <div v-show="activeTab === 'distributedByMe'" class="tab-panel">
               <div class="panel-header">
                 <div class="panel-title">
@@ -525,6 +529,15 @@
           </el-select>
           <div style="font-size: 12px; color: #909399; margin-top: 4px;">审批通过后将自动下发给所选人员，可在下方增删</div>
         </el-form-item>
+        <el-form-item v-if="!approvalForm.forward" label="知会对象">
+          <el-select v-model="approvalForm.noticeTargets" multiple filterable placeholder="请选择知会对象（仅告知+确认知悉，不产生二次审批）" style="width: 100%" collapse-tags collapse-tags-tooltip :max-collapse-tags="3">
+            <el-option v-for="emp in allEmployees" :key="'n'+emp.id" :label="extractRealName(emp.name) + ' (' + emp.department + ')'" :value="extractRealName(emp.name)" />
+          </el-select>
+          <div style="font-size: 12px; color: #909399; margin-top: 4px;">知会对象收到后确认知悉即可，不会进入审批流程；默认知会总经理李智鑫</div>
+        </el-form-item>
+        <el-form-item v-if="!approvalForm.forward && approvalForm.noticeTargets.length > 0" label="知会须知">
+          <el-input v-model="approvalForm.noticeText" type="textarea" :rows="2" placeholder="可填写知会说明，如「该请假未超2天，已由部门经理审批，知会您备案」"></el-input>
+        </el-form-item>
       </el-form>
       <template #footer>
         <span class="dialog-footer">
@@ -655,7 +668,7 @@
               <div class="lifecycle-timeline">
                 <div
                   class="lifecycle-node"
-                  :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute }]"
+                  :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute, 'lc-notice': node.isNotice, 'lc-notice-divider': node.noticeDivider }]"
                   v-for="(node, idx) in lifecycleTimeline"
                   :key="idx"
                 >
@@ -668,6 +681,7 @@
                       <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
                     </div>
                     <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
+                    <div class="lc-note" v-if="node.processNote">处理意见：{{ node.processNote }}</div>
                   </div>
                 </div>
               </div>
@@ -709,7 +723,7 @@
         <div class="lifecycle-timeline">
           <div
             class="lifecycle-node"
-            :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute }]"
+            :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute, 'lc-notice': node.isNotice, 'lc-notice-divider': node.noticeDivider }]"
             v-for="(node, idx) in lifecycleTimeline"
             :key="idx"
           >
@@ -722,12 +736,46 @@
                 <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
               </div>
               <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
+              <div class="lc-note" v-if="node.processNote">处理意见：{{ node.processNote }}</div>
             </div>
           </div>
         </div>
       </div>
       <template #footer>
         <el-button @click="distributedDetailVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 知会处理弹窗：显示申请具体内容 + 知会须知 + 已处理按钮 -->
+    <el-dialog v-model="noticeProcessVisible" title="处理知会" width="820px" class="custom-dialog" :modal="false">
+      <div v-if="currentNotice" class="notice-process-body">
+        <el-descriptions :column="2" border size="small" class="detail-descriptions">
+          <el-descriptions-item label="申请类型">{{ getApplicationTypeLabel(currentNotice.applicationType) }}</el-descriptions-item>
+          <el-descriptions-item label="原申请编号">#{{ currentNotice.applicationId }}</el-descriptions-item>
+          <el-descriptions-item label="申请人">{{ currentNotice.applicant }}</el-descriptions-item>
+          <el-descriptions-item label="知会人">{{ currentNotice.notifiedBy }}</el-descriptions-item>
+          <el-descriptions-item label="知会时间">{{ formatDate(currentNotice.createdAt, true) }}</el-descriptions-item>
+          <el-descriptions-item label="处理状态">{{ currentNotice.status === '已处理' ? '已处理' : '待处理' }}</el-descriptions-item>
+        </el-descriptions>
+        <div class="notice-section">
+          <div class="notice-section-title">知会须知</div>
+          <div class="notice-section-content">{{ currentNotice.noticeText || '（知会人未填写须知）' }}</div>
+        </div>
+        <div class="notice-section">
+          <div class="notice-section-title">申请具体内容</div>
+          <el-descriptions :column="2" border size="small" class="detail-descriptions" v-if="noticeDetailRows.length">
+            <el-descriptions-item v-for="row in noticeDetailRows" :key="row.label" :label="row.label">{{ row.value }}</el-descriptions-item>
+          </el-descriptions>
+          <div v-else class="notice-section-content">（暂无申请详情）</div>
+        </div>
+        <div class="notice-section" v-if="currentNotice.status !== '已处理'">
+          <div class="notice-section-title">处理意见（可选）</div>
+          <el-input v-model="noticeProcessComment" type="textarea" :rows="2" placeholder="可填写您的处理意见"></el-input>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="noticeProcessVisible = false">关闭</el-button>
+        <el-button v-if="currentNotice && currentNotice.status !== '已处理'" type="primary" @click="submitNoticeProcess">已处理</el-button>
       </template>
     </el-dialog>
 
@@ -763,6 +811,11 @@ import {
   updateDistributedRecord,
   markDistributedRead,
   getDistributedByMe,
+  addApplicationNotice,
+  getMyApplicationNotices,
+  getApplicationNoticesByNotifier,
+  getAllApplicationNotices,
+  processApplicationNotice,
   getEntertainmentExpenses,
   updateEntertainmentExpense,
   getDeletedApplications,
@@ -924,6 +977,12 @@ const entertainmentRecords = ref<any[]>([])
 const allEntertainmentRecords = ref<any[]>([])
 const distributedRecords = ref<any[]>([])
 const myDistributedRecords = ref<any[]>([])
+// 知会记录（我收到的）
+const noticeRecords = ref<any[]>([])
+const noticeProcessVisible = ref(false)
+const currentNotice = ref<any>(null)
+const noticeProcessComment = ref('')
+const noticeDetailRows = ref<{ label: string; value: string }[]>([])
 
 // 判断审批状态是否为"未处理"（红色角标的判断依据）
 function isUnprocessedStatus(status) {
@@ -1204,7 +1263,9 @@ const tabs = computed(() => {
     index === self.findIndex(t => t.id === item.id)
   )
 
-  // 顶部主页签角标：只统计需要处理的项目（已退回待重提 + 我收到未读/未处理）；无待办时角标为 0，模板直接隐藏
+  // 顶部主页签角标：待我审批(appliedReturned) + 待我处理下发+知会(receivedPendingUnread)
+  // 知会数已由 LeavePanel 合并进 receivedPendingUnread，此处不再单独统计，避免重复计数
+  // 无待办时角标为 0，模板直接隐藏
   const tabBadgeOf = (type: string) => {
     const p = panelBadgePayloads[type] || { appliedTotal: 0, appliedReturned: 0, receivedTotal: 0, receivedPendingUnread: 0 }
     const red = p.appliedReturned + p.receivedPendingUnread
@@ -1321,7 +1382,7 @@ const openStatDetail = (statKey: string) => {
 
 const approvalDialogVisible = ref(false)
 const currentApprovalItem = ref<any>(null)
-const approvalForm = ref({ id: '', type: '', comment: '', result: '', forward: false, forwardTo: '', distributeTargets: [] as string[] })
+const approvalForm = ref({ id: '', type: '', comment: '', result: '', forward: false, forwardTo: '', distributeTargets: [] as string[], noticeTargets: [] as string[], noticeText: '' })
 const approvalFormRef = ref()
 
 const getApplicantName = (row: any, type: string) => {
@@ -1334,7 +1395,10 @@ const openApprovalDialog = (row: any, type: string) => {
   currentApprovalItem.value = { ...row, type }
   // 下发对象默认值：仅张海琼；不放申请人本人（审批结果已通过审批通知告知）
   const defaultTargets = ['张海琼']
-  approvalForm.value = { id: row.id, type, comment: '', result: '', forward: false, forwardTo: '', distributeTargets: defaultTargets }
+  // 知会对象默认值：总经理李智鑫（部门经理审批后知会备案，不产生二次审批）；排除申请人本人
+  const applicantName = extractRealName(row.applicant || row.applicant_name || row.organizer || '')
+  const defaultNoticeTargets = ['李智鑫'].filter(n => n !== applicantName)
+  approvalForm.value = { id: row.id, type, comment: '', result: '', forward: false, forwardTo: '', distributeTargets: defaultTargets, noticeTargets: defaultNoticeTargets, noticeText: '' }
   approvalDialogVisible.value = true
 }
 
@@ -1376,32 +1440,33 @@ const submitApproval = async () => {
         break
     }
     if (response?.success) {
+      const item = currentApprovalItem.value
+      const type = approvalForm.value.type
+      // detailObj 组装提到公共位置：下发与知会都要用，不能只在下发块内定义
+      let detailObj: any = {}
+      if (type === 'meeting') {
+        detailObj = { title: item.title, meetingDate: item.meetingDate, meetingTime: item.meetingTime, location: item.location, participants: item.participants, agenda: item.agenda }
+      } else if (type === 'leave') {
+        detailObj = { leaveType: item.leaveType, days: item.days, halfDayPeriod: item.halfDayPeriod, startDate: item.startDate, endDate: item.endDate, reason: item.reason, result: item.result, comment: item.comment, approver: extractRealName(item.approver || '') }
+      } else if (type === 'reimbursement') {
+        detailObj = { reimburseType: item.reimburseType, amount: item.amount, reimburseDate: item.reimburseDate, reason: item.reason }
+      } else if (type === 'project') {
+        detailObj = { projectName: item.projectName, projectType: item.projectType, budget: item.budget }
+      } else if (type === 'businessTrip') {
+        detailObj = { destination: item.destination, days: item.days, estimatedCost: item.estimatedCost }
+      } else if (type === 'entertainment') {
+        detailObj = { guestName: item.guestName, guestUnit: item.guestUnit, location: item.location, guestCount: item.guestCount, expenseType: item.expenseType, expenseAmount: item.expenseAmount, expenseDate: item.expenseDate, purpose: item.purpose }
+      }
+      const distributedAttachments = parseAttachments(item.attachments)
+      if (distributedAttachments.length > 0) {
+        detailObj.attachments = distributedAttachments
+      }
       const targets = [...new Set(approvalForm.value.distributeTargets || [])]
       const effectiveTargets = targets.length > 0
         ? targets
         : (approvalForm.value.result === '批准' ? ['张海琼'] : [])
       if (approvalForm.value.result === '批准' && !approvalForm.value.forward && effectiveTargets.length > 0) {
-        const item = currentApprovalItem.value
-        const type = approvalForm.value.type
-        let detailObj: any = {}
-        if (type === 'meeting') {
-          detailObj = { title: item.title, meetingDate: item.meetingDate, meetingTime: item.meetingTime, location: item.location, participants: item.participants, agenda: item.agenda }
-    } else if (type === 'leave') {
-      detailObj = { leaveType: item.leaveType, days: item.days, halfDayPeriod: item.halfDayPeriod, startDate: item.startDate, endDate: item.endDate, reason: item.reason, result: item.result, comment: item.comment, approver: extractRealName(item.approver || '') }
-    } else if (type === 'reimbursement') {
-      detailObj = { reimburseType: item.reimburseType, amount: item.amount, reimburseDate: item.reimburseDate, reason: item.reason }
-    } else if (type === 'project') {
-      detailObj = { projectName: item.projectName, projectType: item.projectType, budget: item.budget }
-    } else if (type === 'businessTrip') {
-      detailObj = { destination: item.destination, days: item.days, estimatedCost: item.estimatedCost }
-    } else if (type === 'entertainment') {
-      detailObj = { guestName: item.guestName, guestUnit: item.guestUnit, location: item.location, guestCount: item.guestCount, expenseType: item.expenseType, expenseAmount: item.expenseAmount, expenseDate: item.expenseDate, purpose: item.purpose }
-    }
-    const distributedAttachments = parseAttachments(item.attachments)
-    if (distributedAttachments.length > 0) {
-      detailObj.attachments = distributedAttachments
-    }
-    for (const target of effectiveTargets) {
+        for (const target of effectiveTargets) {
           try {
             await addDistributedRecord({
               applicationId: item.id,
@@ -1417,6 +1482,23 @@ const submitApproval = async () => {
           } catch (e) {
             console.warn('自动下发失败(' + target + '):', e)
           }
+        }
+      }
+      // 审批通过后发送知会（仅告知+确认知悉，不产生二次审批），与下发体系分离
+      const noticeTargets = [...new Set(approvalForm.value.noticeTargets || [])].filter(Boolean)
+      if (approvalForm.value.result === '批准' && !approvalForm.value.forward && noticeTargets.length > 0) {
+        try {
+          await addApplicationNotice({
+            applicationId: item.id,
+            applicationType: type,
+            applicant: extractRealName(item.applicant || item.organizer || ''),
+            notifiedBy: extractRealName(currentUsername.value),
+            targets: noticeTargets,
+            noticeText: approvalForm.value.noticeText || '',
+            detail: JSON.stringify(detailObj)
+          })
+        } catch (e) {
+          console.warn('发送知会失败:', e)
         }
       }
       ElMessage.success(approvalForm.value.forward ? '已同意并转交给 ' + approvalForm.value.forwardTo : '审批已完成')
@@ -1449,6 +1531,7 @@ const detailDialogTitle = computed(() => {
 // 形成「提交→审批动作→退回/撤回→重提→下发」完整证据链。
 const lifecycleLogs = ref<any[]>([])
 const lifecycleDistributes = ref<any[]>([])
+const lifecycleNotices = ref<any[]>([])
 const lifecycleLoading = ref(false)
 
 const ACTION_LABEL: Record<string, string> = {
@@ -1460,6 +1543,7 @@ const ACTION_LABEL: Record<string, string> = {
   withdraw: '撤回',
   resubmit: '重新提交',
   ack: '已知晓',
+  notice: '知会',
   process: '处理',
   opinion: '提交意见',
   auto_close: '自动关闭',
@@ -1475,6 +1559,7 @@ const ACTION_ORDER: Record<string, number> = {
   approve: 2, reject: 2, forward: 2,
   return: 3, withdraw: 3,
   resubmit: 4, ack: 4, opinion: 4,
+  notice: 5,
   distribute: 5,
   process: 6,
   auto_close: 7, reopen: 7, add_collaborator: 7
@@ -1484,6 +1569,7 @@ const ACTION_ORDER: Record<string, number> = {
 const loadLifecycle = async (type: string, id: any) => {
   lifecycleLogs.value = []
   lifecycleDistributes.value = []
+  lifecycleNotices.value = []
   if (!type || !id) return
   lifecycleLoading.value = true
   try {
@@ -1491,6 +1577,7 @@ const loadLifecycle = async (type: string, id: any) => {
     if (res?.data?.success) {
       lifecycleLogs.value = res.data.data || []
       lifecycleDistributes.value = res.data.distributes || []
+      lifecycleNotices.value = res.data.notices || []
     }
   } catch (e) {
     // 拉取失败不阻断详情展示，退化为旧式的 result 链
@@ -1514,20 +1601,26 @@ const lifecycleTimeline = computed(() => {
     const m = comment.match(/下发记录ID[:：]\s*(\d+)/)
     if (m) backfillMap.set(Number(m[1]), log.created_at)
   }
+  // 权威知会记录存在时，知会节点由 notices 单独渲染（带状态+处理意见），跳过 notice 日志避免重复；
+  // 历史数据无 notices 记录时保留日志兜底，避免老知会节点消失
+  const hasNoticeRows = lifecycleNotices.value.length > 0
   for (const log of lifecycleLogs.value) {
     const action = String(log.action || '')
     if (action === 'distribute') continue // 下发展示由 distributes 单独渲染，避免重复
-    if (action === 'process' && String(log.comment || '').includes('历史已读补齐')) continue
+    if (action === 'process') continue // 处理节点状态已并入下发/知会节点展示，不再单独渲染（消息中心提醒不受影响）
+    if (action === 'notice' && hasNoticeRows) continue // 知会由 notices 单独渲染，避免重复
+    const targetUser = log.targetUser || log.target_user || '' // 兼容 approval_logs 的下划线字段
     let label = ACTION_LABEL[action] || action
     // 协同申请生命周期中，submit 统一显示为“发起协同”
     if (currentDetailType.value === 'project' && action === 'submit') label = '发起协同'
     let desc = ''
-    if (action === 'submit') desc = log.targetUser ? `提交给 ${extractRealName(log.targetUser)} 审批` : (currentDetailType.value === 'project' ? '发起协同' : '提交申请')
-    else if (action === 'forward') desc = log.targetUser ? `转交给 ${extractRealName(log.targetUser)} 审批` : '转交'
+    if (action === 'submit') desc = targetUser ? `提交给 ${extractRealName(targetUser)} 审批` : (currentDetailType.value === 'project' ? '发起协同' : '提交申请')
+    else if (action === 'forward') desc = targetUser ? `转交给 ${extractRealName(targetUser)} 审批` : '转交'
     else if (action === 'return') desc = log.comment ? `退回理由：${log.comment}` : '退回申请'
     else if (action === 'withdraw') desc = '申请人撤回该申请'
     else if (action === 'resubmit') desc = '撤回/退回后重新提交，重新进入审批'
     else if (action === 'ack') desc = '协同对象已知晓'
+    else if (action === 'notice') desc = targetUser ? `知会 ${extractRealName(targetUser)}${log.comment ? '：' + log.comment : ''}` : (log.comment || '已发送知会')
     else if (action === 'process') desc = log.comment || '被下发人已确认处理该下发任务'
     else if (action === 'opinion') desc = log.comment ? `意见：${log.comment}` : '提交了意见'
     else if (action === 'auto_close') desc = '全部协同对象已响应，协同自动结束'
@@ -1564,6 +1657,24 @@ const lifecycleTimeline = computed(() => {
       isDistribute: true
     })
   }
+  // 知会节点：由权威表 application_notices 渲染，展示对象+状态+处理意见，与下发对称
+  for (const n of lifecycleNotices.value) {
+    const target = extractRealName(n.targetUser || '')
+    const processed = n.status === '已处理' || !!n.processedAt
+    nodes.push({
+      time: n.createdAt,
+      actor: n.notifiedBy,
+      actorRole: '审批人',
+      action: 'notice',
+      title: '知会',
+      desc: `已发送知会给 ${target}`,
+      statusText: processed ? '已处理' : '待处理',
+      statusProcessed: processed,
+      processNote: n.processComment || '',
+      order: ACTION_ORDER.notice + 0.5, // 同秒时排在下发上方，与下发/知会写入顺序一致，隔断标记才能命中
+      isNotice: true
+    })
+  }
   // 按时间倒序：最新的在最上方，最早的在最下方。
   // 同一秒内（业务动作连续写库常见）按业务时序权重定序：提交<批准<下发<处理，
   // 保证时间线呈现「批准在下发之前、下发在处理之前」，不会出现「批准排在下发上方」的倒挂。
@@ -1572,6 +1683,10 @@ const lifecycleTimeline = computed(() => {
     if (cmp !== 0) return cmp
     return (b.order || 0) - (a.order || 0)
   })
+  // 只在「知会组最后一条 → 下发」的交界处加隔断，知会组内部不重复隔断
+  for (let i = 0; i < nodes.length - 1; i++) {
+    if (nodes[i].isNotice && nodes[i + 1].isDistribute) nodes[i].noticeDivider = true
+  }
   return nodes
 })
 
@@ -2265,6 +2380,77 @@ const loadMyDistributedRecords = async () => {
   }
 }
 
+// ===== 知会记录（我收到的）=====
+const loadNoticeRecords = async () => {
+  try {
+    const response = await getMyApplicationNotices()
+    if (response.success) {
+      noticeRecords.value = (response.data || []).map((r: any) => ({
+        ...r,
+        noticeDate: r.createdAt ? formatDate(r.createdAt, true) : ''
+      })).sort((a: any, b: any) => (b.id || 0) - (a.id || 0))
+    } else {
+      noticeRecords.value = []
+    }
+  } catch (error) {
+    console.error('获取知会记录失败:', error)
+    noticeRecords.value = []
+  }
+}
+
+// 知会详情弹窗：把 detail JSON 拆成「字段/内容」行，与下发详情口径一致
+const noticeDetailRowsFrom = (record: any): { label: string; value: string }[] => {
+  let detail: any = {}
+  try { detail = record?.detail ? JSON.parse(record.detail) : {} } catch { detail = {} }
+  const LABELS: Record<string, string> = {
+    leaveType: '请假类型', days: '请假天数', halfDayPeriod: '半天时段', startDate: '开始日期', endDate: '结束日期',
+    reason: '事由', result: '审批结果', comment: '审批意见', approver: '审批人',
+    reimburseType: '报销类型', amount: '金额', reimburseDate: '报销日期',
+    title: '会议标题', meetingDate: '会议日期', meetingTime: '会议时间', location: '地点', participants: '参会人员', agenda: '议程',
+    projectName: '项目名称', projectType: '项目类型', budget: '预算',
+    destination: '目的地', estimatedCost: '预计费用',
+    guestName: '来宾姓名', guestUnit: '来宾单位', guestCount: '来宾人数', expenseType: '费用类型', expenseAmount: '费用金额', expenseDate: '费用日期', purpose: '事由'
+  }
+  const rows: { label: string; value: string }[] = []
+  for (const [k, v] of Object.entries(detail)) {
+    if (k === 'attachments' || v === null || v === undefined || v === '') continue
+    rows.push({ label: LABELS[k] || k, value: String(v) })
+  }
+  return rows
+}
+
+const viewNoticeDetail = (row: any) => {
+  currentNotice.value = { ...row }
+  noticeDetailRows.value = noticeDetailRowsFrom(row)
+  noticeProcessComment.value = row.processComment || ''
+  noticeProcessVisible.value = true
+}
+
+const openNoticeProcess = (row: any) => {
+  viewNoticeDetail(row)
+}
+
+const submitNoticeProcess = async () => {
+  if (!currentNotice.value) return
+  try {
+    const res = await processApplicationNotice(currentNotice.value.id, noticeProcessComment.value)
+    if (res.success) {
+      ElMessage.success('已确认知悉')
+      noticeProcessVisible.value = false
+      // 本地同步状态，角标随之减少
+      const row = noticeRecords.value.find(r => r.id === currentNotice.value.id)
+      if (row) { row.status = '已处理'; row.processComment = noticeProcessComment.value }
+      await loadNoticeRecords()
+      await refreshAllData()
+    } else {
+      ElMessage.error(res.message || '处理失败')
+    }
+  } catch (e) {
+    console.error('处理知会失败:', e)
+    ElMessage.error('处理知会失败')
+  }
+}
+
 const loadNonAdminData = async () => {
   await Promise.all([
     loadLeaveRecords(),
@@ -2311,6 +2497,7 @@ const refreshAllData = async () => {
   updateStats()
   await loadDistributedRecords()
   await loadMyDistributedRecords()
+  await loadNoticeRecords()
   await Promise.all([
     leavePanelRef.value?.fetchData(),
     reimbursementPanelRef.value?.fetchData(),
@@ -3165,6 +3352,10 @@ onUnmounted(() => {
   color: rgba(51,51,51,0.7);
   line-height: 1.4;
 }
+.notice-process-body { max-height: calc(100vh - 180px); overflow-y: auto; }
+.notice-section { margin-top: 14px; }
+.notice-section-title { font-size: 13px; font-weight: 600; color: #2E6FB8; margin-bottom: 6px; padding-left: 8px; border-left: 3px solid #2E6FB8; }
+.notice-section-content { font-size: 13px; color: rgba(51,51,51,0.85); line-height: 1.6; padding: 8px 10px; background: rgba(30,90,168,0.05); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
   .page-header {
     flex-direction: column;
@@ -3312,11 +3503,27 @@ onUnmounted(() => {
 .lc-withdraw .lc-dot { background: #78909c; }
 .lc-resubmit .lc-dot { background: #26a69a; }
 .lc-distribute .lc-dot { background: #26c6da; }
+.lc-notice .lc-dot { background: #7e57c2; }
 .lc-body {
   background: #f7f9fc;
   border: 1px solid #e8edf5;
   border-radius: 8px;
   padding: 8px 10px;
+}
+/* 知会节点：浅紫蓝底自成一组，与下方下发明确区分 */
+.lc-notice .lc-body {
+  background: #f3f0fb;
+  border-color: #e0d6f4;
+}
+/* 知会组最后一条与下发之间加虚线隔断，避免误认为下发属于知会 */
+.lc-notice-divider .lc-body {
+  border-bottom: 1px dashed #b39ddb;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  margin-bottom: 10px;
+}
+.lc-notice-divider {
+  padding-bottom: 4px;
 }
 .lc-meta {
   display: flex;
@@ -3347,6 +3554,7 @@ onUnmounted(() => {
 .lc-withdraw .lc-action { color: #455a64; }
 .lc-resubmit .lc-action { color: #00897b; }
 .lc-distribute .lc-action { color: #0097a7; }
+.lc-notice .lc-action { color: #7e57c2; }
 .lc-time {
   margin-left: auto;
   color: rgba(51, 51, 51, 0.5);
@@ -3368,6 +3576,16 @@ onUnmounted(() => {
 }
 .lc-desc .process-status.todo {
   color: #c62828;
+}
+.lc-note {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(126, 87, 194, 0.15);
+  color: #6a4fa0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* 全站顶栏统一：图标+文字横排 */

@@ -66,6 +66,8 @@ function inferTypeFromText(item) {
 function resolveJumpRoute(item) {
   // 年中/年终总结提醒：直接跳月报填报页，优先于文本推断，避免含"项目"等字样被误判
   if (item?.relatedType === 'monthly-report') return '/monthly-report'
+  // 申请知会：知会数据已并入各类型「我收到的」列表，按申请类型跳对应页签+received 子标签（默认留请假）
+  if (item?.relatedType === 'notice') return '/oa-office?tab=leave&subTab=received'
   const t = item?.applicationType || inferTypeFromText(item)
   if (item?.type === 'distributed_read' && item?.relatedType && item?.relatedId) {
     return '/oa-office?tab=distributedByMe&expandKey=' + item.relatedType + '-' + item.relatedId
