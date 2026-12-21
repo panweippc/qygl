@@ -529,13 +529,13 @@
           </el-select>
           <div style="font-size: 12px; color: #909399; margin-top: 4px;">审批通过后将自动下发给所选人员，可在下方增删</div>
         </el-form-item>
-        <el-form-item v-if="!approvalForm.forward" label="知会对象">
+        <el-form-item v-if="canNotice && !approvalForm.forward" label="知会对象">
           <el-select v-model="approvalForm.noticeTargets" multiple filterable placeholder="请选择知会对象（仅告知+确认知悉，不产生二次审批）" style="width: 100%" collapse-tags collapse-tags-tooltip :max-collapse-tags="3">
             <el-option v-for="emp in allEmployees" :key="'n'+emp.id" :label="extractRealName(emp.name) + ' (' + emp.department + ')'" :value="extractRealName(emp.name)" />
           </el-select>
           <div style="font-size: 12px; color: #909399; margin-top: 4px;">知会对象收到后确认知悉即可，不会进入审批流程；默认知会总经理李智鑫</div>
         </el-form-item>
-        <el-form-item v-if="!approvalForm.forward && approvalForm.noticeTargets.length > 0" label="知会须知">
+        <el-form-item v-if="canNotice && !approvalForm.forward && approvalForm.noticeTargets.length > 0" label="知会须知">
           <el-input v-model="approvalForm.noticeText" type="textarea" :rows="2" placeholder="可填写知会说明，如「该请假未超2天，已由部门经理审批，知会您备案」"></el-input>
         </el-form-item>
       </el-form>
@@ -950,6 +950,9 @@ const isBusinessCenterManager = computed(() => {
 })
 
 const canDistribute = computed(() => isAdminComputed.value || isCurrentUserGM.value || isBusinessCenterManager.value)
+
+// 知会功能仅对「中间审批人（需转交审批的人）」开放：总经理/管理员不显示知会字段、也不发知会
+const canNotice = computed(() => !isAdminComputed.value && !isCurrentUserGM.value)
 
 const approvalStats = ref([
   { key: 'pending', label: '待审批', value: 0, gradient: 'linear-gradient(135deg, #FF9800, #FFC107)', icon: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z' },
@@ -1397,7 +1400,7 @@ const openApprovalDialog = (row: any, type: string) => {
   const defaultTargets = ['张海琼']
   // 知会对象默认值：总经理李智鑫（部门经理审批后知会备案，不产生二次审批）；排除申请人本人
   const applicantName = extractRealName(row.applicant || row.applicant_name || row.organizer || '')
-  const defaultNoticeTargets = ['李智鑫'].filter(n => n !== applicantName)
+  const defaultNoticeTargets = canNotice.value ? ['李智鑫'].filter(n => n !== applicantName) : []
   approvalForm.value = { id: row.id, type, comment: '', result: '', forward: false, forwardTo: '', distributeTargets: defaultTargets, noticeTargets: defaultNoticeTargets, noticeText: '' }
   approvalDialogVisible.value = true
 }
@@ -1486,7 +1489,7 @@ const submitApproval = async () => {
       }
       // 审批通过后发送知会（仅告知+确认知悉，不产生二次审批），与下发体系分离
       const noticeTargets = [...new Set(approvalForm.value.noticeTargets || [])].filter(Boolean)
-      if (approvalForm.value.result === '批准' && !approvalForm.value.forward && noticeTargets.length > 0) {
+      if (canNotice.value && approvalForm.value.result === '批准' && !approvalForm.value.forward && noticeTargets.length > 0) {
         try {
           await addApplicationNotice({
             applicationId: item.id,

@@ -4,7 +4,7 @@
  * 拓扑：Jenkins 安装在【部署机】(E:\qygl\qygl 所在电脑)，本机本地执行。
  * 模型：原地 git pull（不另 checkout 副本、不 xcopy 到别的目录）。
  * 流程：检测 git 更新 → npm install → 停止 Nginx → 构建前端 →
- *       重启 Nginx(8080+9000, restart 即重新加载配置) → 启动 dev server(3003, nssm 服务 npm run dev 常驻) → 启动 mobile dev server(3004, nssm 服务 npm run dev:mobile 常驻) → 重启后端 pm2(qygl) → 健康检查。
+ *       重启 Nginx(8080+9000, restart 即重新加载配置) → 启动 dev server(3003, nssm 服务 npm run dev 常驻) → 启动 mobile dev server(3004, nssm 服务 npm run dev:mobile 常驻) → 数据库迁移(阶段6.8) → 自动生成更新日志(阶段6.9) → 重启后端 pm2(qygl) → 健康检查。
  * 触发：每 5 分钟轮询；无新提交则【跳过阶段2~10全部部署动作】。
  *
  * ⚠️ 关键运维前提（务必满足，否则 pm2/nginx 操作会失败）：
@@ -253,6 +253,20 @@ pipeline {
         // 迁移失败令本阶段非零退出并标记构建失败（fail-fast），避免后端带着缺表启动。
         dir("${PROJECT_DIR}") {
           bat 'node scripts/run-migrations.js'
+        }
+      }
+    }
+
+    // 阶段6.9：自动生成登录页更新日志（按最新 git tag 注解，幂等去重）
+    //   tag 注解约定格式：release vX.Y.Z: 关键词1/关键词2/关键词3
+    //   脚本内部用 Node 读 git tag + 写库，中文全程 Node 处理，规避部署机 GBK(936) 乱码；
+    //   按 version 幂等去重，同一版本重复构建不会重复插入；失败只 WARN 不阻断部署。
+    stage('Auto Changelog') {
+      when { expression { return !skipDeploy } }
+      steps {
+        echo '=== 阶段6.9: 自动生成更新日志 (node scripts/auto-changelog.js) ==='
+        dir("${PROJECT_DIR}") {
+          bat 'node scripts/auto-changelog.js'
         }
       }
     }
