@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireRole, isBuiltinAdmin } from '../middleware/auth.js';
-import { createOperationLog, getOperator } from '../utils/audit.js';
+import { createOperationLog, getOperator, verifyOperationLogChain } from '../utils/audit.js';
 const router = express.Router();
 
 function escapeId(val) {
@@ -149,6 +149,18 @@ router.get('/operation-logs', async (req, res) => {
   } catch (error) {
     console.error('获取操作日志失败:', error);
     res.fail('获取操作日志失败');
+  }
+});
+
+// 校验操作日志哈希链完整性（等保三级审计防篡改，管理员/总经理可用）
+router.get('/operation-logs/verify', requireRole('系统管理员', '总经理'), async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    const result = await verifyOperationLogChain(pool);
+    res.success(result);
+  } catch (error) {
+    console.error('校验操作日志哈希链失败:', error);
+    res.fail('校验操作日志哈希链失败');
   }
 });
 

@@ -52,16 +52,26 @@
           <el-table-column label="发布时间" width="160">
             <template #default="{ row }">{{ fmtTime(row.publish_at || row.created_at) }}</template>
           </el-table-column>
-          <el-table-column label="阅读" width="70">
-            <template #default="{ row }">{{ row.view_count || 0 }}</template>
+          <el-table-column label="阅读" width="150">
+            <template #default="{ row }">
+              <div class="am-read-cell" @click="openReads(row)">
+                <span class="am-read-num">已读 {{ row.read_count || 0 }} / {{ row.eligible_count || 0 }}</span>
+                <div class="am-read-bar">
+                  <i :style="{ width: (row.eligible_count ? Math.round((row.read_count || 0) / row.eligible_count * 100) : 0) + '%' }"></i>
+                </div>
+              </div>
+            </template>
           </el-table-column>
           <el-table-column label="操作" width="220" fixed="right">
             <template #default="{ row }">
               <div class="am-ops">
-                <el-button text size="small" @click="openEdit(row)">编辑</el-button>
-                <el-button text size="small" @click="toggleTop(row)">{{ row.is_top ? '取消置顶' : '置顶' }}</el-button>
-                <el-button text size="small" @click="toggleStatus(row)">{{ row.status === '已发布' ? '转为草稿' : '发布' }}</el-button>
-                <el-button v-if="row.publisher === currentUserRealName" text size="small" type="danger" @click="remove(row)">删除</el-button>
+                <template v-if="isMine(row)">
+                  <el-button text size="small" @click="openEdit(row)">编辑</el-button>
+                  <el-button text size="small" @click="toggleTop(row)">{{ row.is_top ? '取消置顶' : '置顶' }}</el-button>
+                  <el-button text size="small" @click="toggleStatus(row)">{{ row.status === '已发布' ? '转为草稿' : '发布' }}</el-button>
+                  <el-button text size="small" type="danger" @click="remove(row)">删除</el-button>
+                </template>
+                <el-button v-else text size="small" @click="openView(row)">查看</el-button>
               </div>
             </template>
           </el-table-column>
@@ -140,6 +150,44 @@
           </span>
         </template>
       </el-dialog>
+
+      <!-- 非本人公告：只读查看 -->
+      <el-dialog v-model="viewVisible" :title="viewRow.title || '公告详情'" width="640px" align-center destroy-on-close>
+        <div class="am-dialog-body">
+          <div class="am-view-meta">
+            <el-tag v-if="viewRow.is_top" type="danger" size="small" effect="plain">置顶</el-tag>
+            <el-tag :type="levelTag(viewRow.priority)" size="small" effect="plain">{{ viewRow.priority || '普通' }}</el-tag>
+            <el-tag :type="viewRow.status === '已发布' ? 'success' : 'info'" size="small" effect="plain">{{ viewRow.status }}</el-tag>
+            <span>分类：{{ viewRow.category || '-' }}</span>
+            <span>发布人：{{ viewRow.publisher || '-' }}</span>
+            <span>发布时间：{{ fmtTime(viewRow.publish_at || viewRow.created_at) }}</span>
+          </div>
+          <div class="am-view-content">{{ viewRow.content || '（无正文）' }}</div>
+          <div v-if="viewRow.attachments && viewRow.attachments.length" class="am-view-attach">
+            <div class="am-view-attach-label">附件：</div>
+            <el-button v-for="(a, i) in viewRow.attachments" :key="i" text type="primary" size="small" @click="onUploadPreview(a)">{{ a.name }}</el-button>
+          </div>
+          <!-- 阅读情况：所有登录用户可见（默认收起，点开看按部门分组的已读/未读名单） -->
+          <AnnouncementReadsPanel v-if="viewRow.id" :announcement-id="viewRow.id" />
+        </div>
+        <template #footer>
+          <span class="am-dialog-footer">
+            <el-button @click="viewVisible = false">关闭</el-button>
+          </span>
+        </template>
+      </el-dialog>
+
+      <!-- 阅读回执弹窗（点击列表「阅读」列统计） -->
+      <el-dialog v-model="readsVisible" :title="'阅读回执 · ' + (readsRow.title || '')" width="680px" align-center destroy-on-close>
+        <div class="am-dialog-body">
+          <AnnouncementReadsPanel v-if="readsRow.id" :announcement-id="readsRow.id" :default-expanded="true" />
+        </div>
+        <template #footer>
+          <span class="am-dialog-footer">
+            <el-button @click="readsVisible = false">关闭</el-button>
+          </span>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -151,12 +199,14 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { extractRealName } from '../utils/oaWorkflowUtils'
 import PageHeaderBar from '../components/PageHeaderBar.vue'
+import AnnouncementReadsPanel from '../components/AnnouncementReadsPanel.vue'
 
 const route = useRoute()
 const CATEGORIES = ['公司公告', '人事通知', '行政通知', '制度规范', '活动资讯']
 
-// 当前登录用户真实姓名（登录态 username 恒为姓名）：仅发布人可见「删除」按钮，与后端口径一致
+// 当前登录用户真实姓名（登录态 username 恒为姓名）：仅发布人本人可编辑/置顶/发布/删除，与后端口径一致
 const currentUserRealName = extractRealName(localStorage.getItem('username') || '')
+const isMine = (row: any) => !!row?.publisher && row.publisher === currentUserRealName
 
 const list = ref<any[]>([])
 const total = ref(0)
@@ -165,6 +215,28 @@ const pageSize = ref(20)
 const loading = ref(false)
 const saving = ref(false)
 const editVisible = ref(false)
+const viewVisible = ref(false)
+const viewRow = ref<any>({})
+const readsVisible = ref(false)
+const readsRow = ref<any>({})
+
+async function openView(row: any) {
+  viewRow.value = row || {}
+  // 已发布公告以登录身份查看时记名（保证阅读情况含本人），再展开弹窗
+  if (row?.id && row.status === '已发布') {
+    try {
+      await fetch(`/api/announcements/${row.id}/read`, {
+        method: 'POST',
+        headers: headers(),
+      })
+    } catch (e: any) { /* 记名失败不阻断查看 */ }
+  }
+  viewVisible.value = true
+}
+function openReads(row: any) {
+  readsRow.value = row || {}
+  readsVisible.value = true
+}
 const filter = ref({ keyword: '', status: '', category: '' })
 
 const emptyForm = () => ({ id: null as number | null, title: '', content: '', category: '公司公告', priority: '普通', status: '已发布', is_top: false, publish_at: '', attachments: [] as any[] })
@@ -402,6 +474,11 @@ onMounted(() => {
 .am-title {
   color: #303133;
 }
+.am-read-cell { cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+.am-read-cell:hover .am-read-num { color: #1d4ed8; text-decoration: underline; }
+.am-read-num { font-size: 12px; color: #374151; white-space: nowrap; }
+.am-read-bar { height: 6px; background: #fee2e2; border-radius: 4px; overflow: hidden; }
+.am-read-bar > i { display: block; height: 100%; background: #10b981; }
 .am-ops {
   display: flex;
   flex-wrap: nowrap;
@@ -428,6 +505,30 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 8px;
 }
+.am-view-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: #606266;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ebeef5;
+  margin-bottom: 12px;
+}
+.am-view-content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14px;
+  line-height: 1.8;
+  color: #303133;
+}
+.am-view-attach {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #ebeef5;
+}
+.am-view-attach-label { font-size: 12px; color: #909399; margin-bottom: 6px; }
 .am-hint {
   margin-left: 10px;
   font-size: 12px;

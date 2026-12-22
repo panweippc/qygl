@@ -44,5 +44,7 @@
   "migrations/table-comments-legacy-v1.2.127.sql",
   "migrations/distributed-read-to-processed-v1.2.128.sql",
   "migrations/changelog-v1.2.130.sql",
-  "migrations/application-notices-v1.2.131.sql"
+  "migrations/application-notices-v1.2.131.sql",
+  "migrations/announcement-reads-v1.2.133.sql",
+  "migrations/operation-log-hash-chain-v1.2.133.sql"
 ]

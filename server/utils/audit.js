@@ -1,3 +1,95 @@
+import crypto from 'crypto';
+
+const HASH_GENESIS = 'GENESIS';
+
+/** 统一时间戳字符串（YYYY-MM-DD HH:mm:ss），与 MySQL DATETIME 一致，保证哈希可复算 */
+const nowStr = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+const norm = (v) => (v === null || v === undefined ? '' : String(v));
+
+/**
+ * 计算单条操作日志的防篡改哈希（SHA-256 链式）
+ * row_hash = SHA256(prev_hash + 分隔符 + 关键业务字段)
+ * 字段顺序固定，与 verifyOperationLogChain 保持一致；任一字段被改都会导致校验失败。
+ */
+export function computeLogHash(prevHash, row) {
+  const parts = [
+    norm(prevHash || HASH_GENESIS),
+    norm(row.userId),
+    norm(row.username),
+    norm(row.action),
+    norm(row.module),
+    norm(row.categoryId),
+    norm(row.targetId),
+    norm(row.targetName),
+    norm(row.detail),
+    norm(row.beforeValue),
+    norm(row.afterValue),
+    norm(row.ipAddress),
+    norm(row.createdAt),
+  ];
+  return crypto.createHash('sha256').update(parts.join('\u001f')).digest('hex');
+}
+
+/**
+ * 校验 operation_logs 哈希链完整性
+ * 返回 { total, legacy, checked, valid, brokenAt, brokenCount }
+ * 说明：迁移前历史记录 row_hash 为 NULL（legacy），从第一条有哈希的记录起按链校验。
+ */
+export async function verifyOperationLogChain(pool) {
+  let rows;
+  try {
+    [rows] = await pool.query(
+      `SELECT id, userId, username, action, module, categoryId, targetId, targetName, detail,
+              beforeValue, afterValue, ipAddress, createdAt, prev_hash, row_hash
+       FROM operation_logs ORDER BY id ASC`
+    );
+  } catch (e) {
+    if (e.code !== 'ER_BAD_FIELD_ERROR' && e.errno !== 1054) throw e;
+    [rows] = await pool.query(
+      `SELECT id, userId, username, action, module, NULL AS categoryId, targetId, targetName, detail,
+              beforeValue, afterValue, ipAddress, createdAt, prev_hash, row_hash
+       FROM operation_logs ORDER BY id ASC`
+    );
+  }
+  let legacy = 0;
+  let checked = 0;
+  let brokenCount = 0;
+  let brokenAt = null;
+  let expectedPrev = HASH_GENESIS;
+  let started = false;
+  for (const r of rows) {
+    if (!r.row_hash) {
+      if (started) {
+        // 链中途出现无哈希记录 = 疑似被删行后补插或篡改
+        brokenCount++;
+        if (!brokenAt) brokenAt = r.id;
+      } else {
+        legacy++;
+      }
+      continue;
+    }
+    if (!started) {
+      started = true;
+      // 链头 prev_hash 允许为 GENESIS 或 NULL（首条新日志）
+      expectedPrev = HASH_GENESIS;
+    }
+    checked++;
+    const hashOk = r.row_hash === computeLogHash(r.prev_hash, r);
+    const prevOk = r.prev_hash === expectedPrev;
+    if (!hashOk || !prevOk) {
+      brokenCount++;
+      if (!brokenAt) brokenAt = r.id;
+    }
+    expectedPrev = r.row_hash;
+  }
+  return { total: rows.length, legacy, checked, valid: brokenCount === 0, brokenAt, brokenCount };
+}
+
 export async function createNotification(pool, { userId, title, content, type = 'system', relatedId = null, relatedType = null }) {
   try {
     await pool.execute(
@@ -9,31 +101,90 @@ export async function createNotification(pool, { userId, title, content, type = 
   }
 }
 
-export async function createOperationLog(pool, { userId, username, action, module, categoryId = null, targetId = null, targetName = null, detail = null, ipAddress = null, beforeValue = null, afterValue = null }) {
+// 进程内串行化写入，避免同进程并发插入导致 prev_hash 取到同一条；
+// 跨进程由 SELECT ... FOR UPDATE 行锁兜底。
+let logWriteQueue = Promise.resolve();
+const enqueueLogWrite = (fn) => {
+  const run = logWriteQueue.then(fn, fn);
+  logWriteQueue = run.catch(() => {});
+  return run;
+};
+
+export async function createOperationLog(pool, args) {
+  return enqueueLogWrite(() => writeOperationLog(pool, args));
+}
+
+async function writeOperationLog(pool, { userId, username, action, module, categoryId = null, targetId = null, targetName = null, detail = null, ipAddress = null, beforeValue = null, afterValue = null }) {
   try {
     // 变更前后值仅记录关键字段，避免超长；转成 JSON 字符串存储
     const serialize = (v) => {
       if (v === null || v === undefined) return null;
       try { return typeof v === 'string' ? v : JSON.stringify(v); } catch (e) { return String(v); }
     };
-    // categoryId 列由 v1.2.127 迁移加入；老库未迁移时该列不存在，
-    // 退回不带该列的写入，避免影响其它模块的审计留痕。
+    const payload = {
+      userId: userId || '',
+      username: username || '',
+      action,
+      module,
+      categoryId: categoryId !== null && categoryId !== undefined ? categoryId : null,
+      targetId,
+      targetName,
+      detail,
+      beforeValue: serialize(beforeValue),
+      afterValue: serialize(afterValue),
+      ipAddress: ipAddress || '',
+      createdAt: nowStr(),
+    };
+
+    // 优先走哈希链写入（事务串行化取上一条 row_hash，保证链式防篡改）
+    // 老库未执行 v1.2.133 迁移时列不存在，捕获后退回不带哈希列的写入
+    try {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [prevRows] = await conn.query('SELECT row_hash FROM operation_logs ORDER BY id DESC LIMIT 1 FOR UPDATE');
+        const prevHash = prevRows?.[0]?.row_hash || HASH_GENESIS;
+        const rowHash = computeLogHash(prevHash, payload);
+        const hasCat = payload.categoryId !== null;
+        const cols = hasCat
+          ? 'userId, username, action, module, categoryId, targetId, targetName, detail, beforeValue, afterValue, ipAddress, prev_hash, row_hash, createdAt'
+          : 'userId, username, action, module, targetId, targetName, detail, beforeValue, afterValue, ipAddress, prev_hash, row_hash, createdAt';
+        const vals = hasCat
+          ? [payload.userId, payload.username, payload.action, payload.module, payload.categoryId, payload.targetId, payload.targetName, payload.detail, payload.beforeValue, payload.afterValue, payload.ipAddress, prevHash, rowHash, payload.createdAt]
+          : [payload.userId, payload.username, payload.action, payload.module, payload.targetId, payload.targetName, payload.detail, payload.beforeValue, payload.afterValue, payload.ipAddress, prevHash, rowHash, payload.createdAt];
+        await conn.execute(`INSERT INTO operation_logs (${cols}) VALUES (${cols.split(',').map(() => '?').join(',')})`, vals);
+        await conn.commit();
+        return;
+      } catch (inner) {
+        try { await conn.rollback(); } catch {}
+        throw inner;
+      } finally {
+        conn.release();
+      }
+    } catch (chainErr) {
+      // 列不存在（旧库未迁移）时降级为普通写入，不阻断业务；其余错误也记录但不抛
+      if (chainErr.code !== 'ER_BAD_FIELD_ERROR' && chainErr.errno !== 1054) {
+        console.error('操作日志哈希链写入失败，降级普通写入:', chainErr.message);
+      }
+    }
+
+    // 降级路径：不带 prev_hash / row_hash（兼容未迁移的旧库）
     const cols = 'userId, username, action, module, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt';
-    const vals = [userId || '', username || '', action, module, targetId, targetName, detail, serialize(beforeValue), serialize(afterValue), ipAddress || ''];
-    if (categoryId !== null && categoryId !== undefined) {
+    const vals = [payload.userId, payload.username, payload.action, payload.module, payload.targetId, payload.targetName, payload.detail, payload.beforeValue, payload.afterValue, payload.ipAddress, payload.createdAt];
+    if (payload.categoryId !== null) {
       const [[hasCol]] = await pool.query(
         "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'operation_logs' AND column_name = 'categoryId'"
       );
       if (hasCol?.n) {
         await pool.execute(
-          `INSERT INTO operation_logs (userId, username, action, module, categoryId, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-          [vals[0], vals[1], vals[2], vals[3], categoryId, ...vals.slice(4)]
+          `INSERT INTO operation_logs (userId, username, action, module, categoryId, targetId, targetName, detail, beforeValue, afterValue, ipAddress, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [vals[0], vals[1], vals[2], vals[3], payload.categoryId, ...vals.slice(4)]
         );
         return;
       }
     }
     await pool.execute(
-      `INSERT INTO operation_logs (${cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+      `INSERT INTO operation_logs (${cols}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       vals
     );
   } catch (error) {
@@ -114,9 +265,9 @@ export async function logDataChange(pool, { module, action = 'update', username,
 
 /**
  * 清理过期的操作日志，防止数据无限膨胀
- * @param {number} days 保留天数，默认 90 天
+ * @param {number} days 保留天数，默认 190 天（等保三级不少于 6 个月）
  */
-export async function cleanupOldLogs(pool, days = 90) {
+export async function cleanupOldLogs(pool, days = 190) {
   try {
     const [r] = await pool.execute('DELETE FROM operation_logs WHERE createdAt < DATE_SUB(NOW(), INTERVAL ? DAY)', [days]);
     console.log(`[audit] 清理 ${days} 天前的操作日志，共删除 ${r.affectedRows} 条`);

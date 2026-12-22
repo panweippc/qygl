@@ -69,6 +69,17 @@ export async function ensureAnnouncementsSchema(pool) {
         }
       }
     }
+    // 阅读回执表（正式建表由 v1.2.133 迁移完成；此处兜底，避免部署机漏跑迁移时接口报错）
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS announcement_reads (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        announcement_id INT NOT NULL,
+        username VARCHAR(50) NOT NULL,
+        read_at DATETIME NOT NULL,
+        UNIQUE KEY uk_ann_read (announcement_id, username),
+        INDEX idx_ann (announcement_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
   })().catch((e) => {
     console.error('[announcements] 建表/补列失败，允许下次重试:', e.message);
     schemaReady = null;
@@ -261,10 +272,28 @@ router.get('/announcements', requireAnnounceAdmin, async (req, res) => {
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params
     );
+    // 阅读回执统计：应读分母 = 在职/试用期员工数；已读 = 各公告回执数
+    const [[{ eligible }]] = await pool.query("SELECT COUNT(*) AS eligible FROM employees WHERE status IN ('在职','试用期')");
+    const readCountMap = new Map();
+    if (rows.length) {
+      const ids = rows.map(r => r.id);
+      const [rcRows] = await pool.query(
+        `SELECT announcement_id, COUNT(*) AS c FROM announcement_reads WHERE announcement_id IN (${ids.map(() => '?').join(',')}) GROUP BY announcement_id`,
+        ids
+      );
+      for (const r of rcRows) readCountMap.set(Number(r.announcement_id), Number(r.c));
+    }
     res.json({
       success: true,
       data: {
-        list: rows.map(r => ({ ...r, is_top: Number(r.is_top) === 1, view_count: Number(r.view_count || 0), attachments: parseAttachments(r.attachments) })),
+        list: rows.map(r => ({
+          ...r,
+          is_top: Number(r.is_top) === 1,
+          view_count: Number(r.view_count || 0),
+          eligible_count: Number(eligible || 0),
+          read_count: readCountMap.get(Number(r.id)) || 0,
+          attachments: parseAttachments(r.attachments),
+        })),
         total: countRows[0].total,
         page,
         pageSize,
@@ -287,6 +316,176 @@ router.get('/announcements/:id', requireAnnounceAdmin, async (req, res) => {
   } catch (error) {
     console.error('获取公告详情失败:', error);
     res.status(500).json({ success: false, message: '获取公告详情失败' });
+  }
+});
+
+/* ============================ 阅读回执 ============================ */
+
+/** 读取登录用户真实姓名（含 emp_ 前缀归一）；无有效身份返回空串 */
+function readUserName(req) {
+  let name = cleanText(req.user?.name || req.user?.username || '').trim();
+  if (/^emp_/.test(name)) {
+    const parts = name.split('_');
+    if (parts.length >= 2) name = parts[1];
+  }
+  return name;
+}
+
+/** 判断当前用户是否为公告发布人（或内置管理员） */
+function isAnnouncementOwner(req, publisher) {
+  const operator = cleanText(getOperator(req)).trim();
+  const pub = cleanText(publisher).trim();
+  return operator === '管理员' || /^admin$/i.test(operator) || (!!pub && pub === operator);
+}
+
+/** 组装回执数据：应读分母 = 全体在职/试用期员工；已读 = 有回执记录；按部门分组 */
+async function buildReadsData(pool, id, publisher, operator) {
+  const [emps] = await pool.execute(
+    "SELECT name, department FROM employees WHERE status IN ('在职','试用期') ORDER BY department, name"
+  );
+  const [reads] = await pool.execute(
+    'SELECT username, read_at FROM announcement_reads WHERE announcement_id = ?',
+    [id]
+  );
+  const readMap = new Map();
+  for (const r of reads) readMap.set(String(r.username).trim(), r.read_at);
+  const groupMap = new Map();
+  const pushMember = (dept, name, read, readAt) => {
+    const d = dept || '未分配部门';
+    if (!groupMap.has(d)) groupMap.set(d, { department: d, total: 0, readCount: 0, members: [] });
+    const g = groupMap.get(d);
+    g.total++;
+    if (read) g.readCount++;
+    g.members.push({ name, read, readAt: read ? (readAt ? String(readAt).replace('T', ' ').slice(0, 16) : '') : null });
+  };
+  const eligibleNames = new Set();
+  let readCount = 0;
+  for (const e of emps) {
+    const name = String(e.name || '').trim();
+    if (!name || eligibleNames.has(name)) continue;
+    eligibleNames.add(name);
+    const readAt = readMap.get(name);
+    const read = readAt !== undefined;
+    if (read) readCount++;
+    pushMember(e.department, name, read, readAt);
+  }
+  // 回执中存在但不在在职员工名单里的（如已离职/内置管理员），单列「其他人员」组，不影响分母
+  for (const [name, readAt] of readMap.entries()) {
+    if (!eligibleNames.has(name)) pushMember('其他人员', name, true, readAt);
+  }
+  const groups = [...groupMap.values()].sort((a, b) => a.department.localeCompare(b.department, 'zh-CN'));
+  const total = eligibleNames.size;
+  return {
+    announcementId: id,
+    publisher: publisher || '',
+    isPublisher: isAnnouncementOwner({ user: { name: operator } }, publisher),
+    total,
+    readCount,
+    unreadCount: Math.max(total - readCount, 0),
+    percent: total ? Math.round((readCount / total) * 100) : 0,
+    groups,
+  };
+}
+
+// 记名：登录用户打开公告详情时调用，按 INSERT IGNORE 写回执（一人一条，首次阅读时间）
+router.post('/announcements/:id/read', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.json({ success: false, message: '公告不存在' });
+    const name = readUserName(req);
+    if (!name || name === '系统') return res.json({ success: false, message: '未登录，不记名' });
+    const [ann] = await pool.execute("SELECT id FROM announcements WHERE id = ? AND status = '已发布' AND is_deleted = 0 LIMIT 1", [id]);
+    if (ann.length === 0) return res.json({ success: false, message: '公告不存在或未发布' });
+    await pool.execute(
+      'INSERT IGNORE INTO announcement_reads (announcement_id, username, read_at) VALUES (?, ?, NOW())',
+      [id, name]
+    );
+    res.json({ success: true, data: { announcementId: id, username: name } });
+  } catch (error) {
+    console.error('记录公告阅读回执失败:', error);
+    res.json({ success: false, message: '记录阅读回执失败' });
+  }
+});
+
+// 回执查询：所有登录用户可查（含已读/未读名单、部门分组、阅读时间）；仅发布人/管理员带管理视图标记
+router.get('/announcements/:id/reads', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.json({ success: false, message: '公告不存在' });
+    const [ann] = await pool.execute('SELECT id, title, publisher FROM announcements WHERE id = ? AND is_deleted = 0 LIMIT 1', [id]);
+    if (ann.length === 0) return res.json({ success: false, message: '公告不存在' });
+    const operator = cleanText(getOperator(req)).trim();
+    const data = await buildReadsData(pool, id, ann[0].publisher, operator);
+    data.title = ann[0].title;
+    res.json({ success: true, data });
+  } catch (error) {
+    console.error('获取公告阅读回执失败:', error);
+    res.status(500).json({ success: false, message: '获取阅读回执失败' });
+  }
+});
+
+// 导出回执 CSV（仅发布人本人/管理员）
+router.get('/announcements/:id/reads/export', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    const [ann] = await pool.execute('SELECT id, title, publisher FROM announcements WHERE id = ? AND is_deleted = 0 LIMIT 1', [id]);
+    if (ann.length === 0) return res.status(404).json({ success: false, message: '公告不存在' });
+    if (!isAnnouncementOwner(req, ann[0].publisher)) {
+      return res.status(403).json({ success: false, message: '仅发布人本人可导出回执' });
+    }
+    const operator = cleanText(getOperator(req)).trim();
+    const data = await buildReadsData(pool, id, ann[0].publisher, operator);
+    const esc = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = [['部门', '姓名', '阅读状态', '首次阅读时间'].join(',')];
+    for (const g of data.groups) {
+      for (const m of g.members) {
+        lines.push([esc(g.department), esc(m.name), m.read ? '已读' : '未读', esc(m.readAt || '')].join(','));
+      }
+    }
+    const filename = `announcement_reads_${id}.csv`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send('\uFEFF' + lines.join('\n'));
+  } catch (error) {
+    console.error('导出公告阅读回执失败:', error);
+    res.status(500).json({ success: false, message: '导出回执失败' });
+  }
+});
+
+// 催办未读：仅发布人本人/管理员，给未读在职员工发系统通知
+router.post('/announcements/:id/reads/remind', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    const [ann] = await pool.execute('SELECT id, title, publisher FROM announcements WHERE id = ? AND is_deleted = 0 LIMIT 1', [id]);
+    if (ann.length === 0) return res.status(404).json({ success: false, message: '公告不存在' });
+    if (!isAnnouncementOwner(req, ann[0].publisher)) {
+      return res.status(403).json({ success: false, message: '仅发布人本人可催办未读' });
+    }
+    const operator = cleanText(getOperator(req)).trim();
+    const data = await buildReadsData(pool, id, ann[0].publisher, operator);
+    let sent = 0;
+    for (const g of data.groups) {
+      for (const m of g.members) {
+        if (m.read || m.name === '其他人员') continue;
+        await pool.execute(
+          'INSERT INTO notifications (userId, title, content, type, relatedId, relatedType, isRead, createdAt) VALUES (?, ?, ?, ?, ?, ?, 0, NOW())',
+          [m.name, '公告阅读催办', `请阅读公告《${ann[0].title}》`, 'announcement', id, 'announcement']
+        );
+        sent++;
+      }
+    }
+    res.json({ success: true, message: `已催办 ${sent} 人`, data: { sent } });
+  } catch (error) {
+    console.error('催办公告阅读失败:', error);
+    res.status(500).json({ success: false, message: '催办失败' });
   }
 });
 
@@ -330,6 +529,12 @@ router.put('/announcements/:id', requireAnnounceAdmin, async (req, res) => {
     const [rows] = await pool.execute('SELECT * FROM announcements WHERE id = ? AND is_deleted = 0 LIMIT 1', [id]);
     if (rows.length === 0) return res.status(404).json({ success: false, message: '公告不存在' });
     const old = rows[0];
+    // 仅发布人本人可编辑/置顶/发布状态，其余（含管理员）返回 403，与删除口径一致
+    const publisher = cleanText(old.publisher).trim();
+    const operator = cleanText(getOperator(req)).trim();
+    if (!publisher || publisher !== operator) {
+      return res.status(403).json({ success: false, message: '仅发布人本人可操作该公告' });
+    }
     const title = cleanText(req.body.title ?? old.title).trim();
     if (!title) return res.status(400).json({ success: false, message: '请填写公告标题' });
     const status = STATUSES.includes(req.body.status) ? req.body.status : old.status;

@@ -287,8 +287,8 @@ const quickPhrases = [
   { label: '问题说明', text: '3. 存在问题及处理：无；' },
   { label: '下月计划', text: '4. 下月计划：推进重点项目；' }
 ]
-const activeFieldTitle = computed(() => fillFields.find(f => f.key === activeField.value)?.title || '')
-const activeFieldPlaceholder = computed(() => fillFields.find(f => f.key === activeField.value)?.placeholder || '')
+const activeFieldTitle = computed(() => fillFields.value.find(f => f.key === activeField.value)?.title || '')
+const activeFieldPlaceholder = computed(() => fillFields.value.find(f => f.key === activeField.value)?.placeholder || '')
 
 const fieldText = (key: FillKey) => {
   const v = String(currentReport.value[key] || '')

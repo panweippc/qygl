@@ -1,6 +1,6 @@
 /**
  * 日志维护脚本
- * 1. 清理数据库 operation_logs 表中 N 天前的记录（默认 90 天，可通过 LOG_RETENTION_DAYS 覆盖）
+ * 1. 清理数据库 operation_logs 表中 N 天前的记录（默认 190 天，满足等保三级「不少于 6 个月」，可通过 LOG_RETENTION_DAYS 覆盖）
  * 2. 轮转 logs/ 目录下全部 *.log（统一规则：超过 ROTATE_BYTES 则压缩归档，保留 LOG_KEEP 份）
  * 3. 轮转 Nginx 访问/错误日志（nginx-1.22.1/logs/qygl-access.log、qygl-error.log），规则同上
  * 用法：node scripts/cleanup-logs.js
@@ -17,7 +17,7 @@ import { startScheduler } from './scheduler.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
-const RETENTION_DAYS = parseInt(process.env.LOG_RETENTION_DAYS || '90', 10);
+const RETENTION_DAYS = parseInt(process.env.LOG_RETENTION_DAYS || '190', 10);
 const LOG_KEEP = parseInt(process.env.LOG_KEEP || '10', 10);       // 日志归档保留份数
 const ROTATE_BYTES = 10 * 1024 * 1024;                              // 单日志超过 10MB 触发轮转
 const NGINX_LOG_DIR = path.join(root, 'nginx-1.22.1', 'logs');
