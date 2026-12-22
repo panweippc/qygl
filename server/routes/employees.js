@@ -273,7 +273,10 @@ router.put('/employees/:name', requireRole('系统管理员', '总经理'), veri
     const hasEmployeeFields = id || department || position || email || phone || entryDate || role || directRoleId || status || employeeType || education || birthDate || idCard || address || emergencyContact || emergencyPhone;
 
     // 角色ID（函数级作用域，供审计记录权限变更使用）
+    // 仅当请求显式携带 role/roleId 时才更新角色；未携带时沿用变更前原值，
+    // 避免「仅改资料（如入职日期/邮箱）」把 employees.roleId 整行覆盖成 NULL。
     let roleId = directRoleId || null;
+    let roleChanged = !!roleId || !!role;
 
     // 变更前的员工数据，用于审计日志"变更前后对比"（函数级作用域）
     let beforeEmployee = null;
@@ -304,7 +307,13 @@ router.put('/employees/:name', requireRole('系统管理员', '总经理'), veri
         const [roles] = await connection.execute('SELECT id FROM roles WHERE name = ?', [role]);
         if (roles.length > 0) {
           roleId = roles[0].id;
+          roleChanged = true;
         }
+      }
+
+      // 未显式传角色：沿用原值，防止 UPDATE 整行覆盖把角色清空
+      if (!roleChanged && beforeEmployee) {
+        roleId = beforeEmployee.roleId;
       }
 
       if (id) {
