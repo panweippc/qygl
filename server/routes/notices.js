@@ -16,13 +16,16 @@ const APP_TYPE_CN = {
   entertainment: '招待'
 };
 
+// 申请类型 → 真实申请表（与 applicationCode.js 的 CODE_META 保持一致；
+// 旧值 reimbursement_applications / entertainment_applications / business_trips 均为笔误，
+// 导致 getApplicationStatus 回查状态恒为空，一并纠正）
 const APP_TABLE_MAP = {
   leave: 'leave_applications',
-  reimbursement: 'reimbursement_applications',
+  reimbursement: 'reimbursements',
   meeting: 'meetings',
   project: 'project_applications',
-  businessTrip: 'business_trips',
-  entertainment: 'entertainment_applications'
+  businessTrip: 'business_trip_applications',
+  entertainment: 'entertainment_expenses'
 };
 
 // 回查原申请审批状态，拼进通知内容
@@ -38,6 +41,42 @@ async function getApplicationStatus(pool, applicationType, applicationId) {
 function statusToCn(status) {
   const map = { approved: '已批准', rejected: '已拒绝', returned: '已退回', withdrawn: '已撤回', pending: '审批中' };
   return map[status] || status || '';
+}
+
+// 过滤「孤儿知会」：原申请已不存在（被清空/物理删除）或已软删除时，
+// 知会记录不该再出现在「我收到的」列表里。
+// 按类型分组批量查原表，只保留原申请仍存在的知会；未知类型保守保留，避免误杀。
+async function filterOrphanNotices(pool, rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const byType = new Map();
+  for (const r of rows) {
+    if (!r.applicationType || !r.applicationId) continue;
+    if (!byType.has(r.applicationType)) byType.set(r.applicationType, new Set());
+    byType.get(r.applicationType).add(r.applicationId);
+  }
+  const alive = new Set(); // key = `${type}:${id}`
+  for (const [type, idsSet] of byType.entries()) {
+    const table = APP_TABLE_MAP[type];
+    if (!table) continue; // 未知类型：跳过核对，下方保守保留
+    try {
+      const ids = [...idsSet];
+      const marks = ids.map(() => '?').join(',');
+      const [found] = await pool.execute(
+        `SELECT id FROM ${table} WHERE id IN (${marks}) AND (is_deleted = 0 OR is_deleted IS NULL)`,
+        ids
+      );
+      for (const f of found) alive.add(`${type}:${f.id}`);
+    } catch (e) {
+      // 表不存在/查询异常：该类型全部保守保留，不误杀有效知会
+      console.error('[notices] 核对原申请失败，保守保留该类型知会:', type, e && e.message);
+      for (const id of idsSet) alive.add(`${type}:${id}`);
+    }
+  }
+  return rows.filter(r => {
+    if (!r.applicationType || !r.applicationId) return true;
+    if (!APP_TABLE_MAP[r.applicationType]) return true; // 未知类型保留
+    return alive.has(`${r.applicationType}:${r.applicationId}`);
+  });
 }
 
 // 幂等建表：兼容已在运行但未执行迁移的库
@@ -158,7 +197,9 @@ router.get('/application-notices/mine', async (req, res) => {
       'SELECT * FROM application_notices WHERE targetUser = ? ORDER BY createdAt DESC, id DESC',
       [me]
     );
-    res.json({ success: true, data: rows });
+    // 过滤孤儿知会：原申请已不存在/已软删除时不再展示（如清库后残留的历史知会）
+    const data = await filterOrphanNotices(pool, rows);
+    res.json({ success: true, data });
   } catch (error) {
     console.error('获取我的知会失败:', error);
     res.status(500).json({ success: false, message: '获取我的知会失败' });
