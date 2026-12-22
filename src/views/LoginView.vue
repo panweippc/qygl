@@ -129,6 +129,7 @@
       width="620px"
       align-center
       append-to-body
+      destroy-on-close
     >
       <div style="max-height:60vh;overflow-y:auto;">
         <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:#909399;margin-bottom:12px;">

@@ -45,8 +45,8 @@ async function load() {
 }
 
 function toggle() {
+  // 展开/收起只切换显示，不重复请求；计数由弹窗打开时的挂载加载驱动
   expanded.value = !expanded.value
-  if (expanded.value) load()
 }
 
 onMounted(() => load())
