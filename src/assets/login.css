@@ -312,6 +312,18 @@
   margin-left: auto;
 }
 .board-version + .board-manage { margin-left: 0; }
+.board-history {
+  border: 1px solid rgba(30, 90, 168, 0.35);
+  background: rgba(30, 90, 168, 0.08);
+  color: #1E5AA8;
+  font-size: 0.75rem;
+  padding: 2px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.board-version + .board-history, .board-history + .board-manage { margin-left: 0; }
 
 /* ---- 更新日志列表 ---- */
 .changelog-list { display: flex; flex-direction: column; gap: 0.85rem; max-height: 46vh; overflow-y: auto; padding-right: 4px; }
@@ -1656,6 +1668,7 @@
 .board-tab.active::after { background: linear-gradient(90deg, #7FB3E8, #CFE3F7); }
 .board-version { color: rgba(255, 255, 255, 0.6); }
 .board-manage { color: #CFE3F7; border-color: rgba(255, 255, 255, 0.35); background: rgba(255,255,255,0.1); }
+.board-history { color: #CFE3F7; border-color: rgba(255, 255, 255, 0.35); background: rgba(255,255,255,0.1); }
 .cl-item { background: rgba(255, 255, 255, 0.10); border-color: rgba(255, 255, 255, 0.16); }
 .cl-ver { color: #CFE3F7; }
 .cl-title { color: #fff; }

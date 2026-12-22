@@ -60,7 +60,8 @@ async function requireAdminCredential(req, res, next) {
 router.get('/public/changelogs', async (req, res) => {
   const { pool } = req.app.locals;
   try {
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 100);
+    // limit 上限放宽到 500：登录页摘要默认 30，全屏历史弹窗传 500 一次加载全部
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 500);
     const [rows] = await pool.execute(
       `SELECT id, version, title, content, change_type, publish_date, is_top, created_at
        FROM changelogs

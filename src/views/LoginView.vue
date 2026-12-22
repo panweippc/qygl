@@ -35,8 +35,9 @@
           <div class="board-tabs">
             <button class="board-tab" :class="{ active: infoTab === 'announce' }" @click="infoTab = 'announce'">动态公告</button>
             <button class="board-tab" :class="{ active: infoTab === 'changelog' }" @click="switchToChangelog">更新日志</button>
-            <span class="board-version" v-if="infoTab === 'changelog' && appStatus.version">当前版本 {{ appStatus.version }}</span>
-            <button class="board-manage" v-if="infoTab === 'changelog'" title="仅管理员可维护" @click="openChangelogManage">维护</button>
+        <span class="board-version" v-if="infoTab === 'changelog' && appStatus.version">当前版本 {{ appStatus.version }}</span>
+        <button class="board-history" v-if="infoTab === 'changelog'" @click="changelogHistoryVisible = true">查看全部日志</button>
+        <button class="board-manage" v-if="infoTab === 'changelog'" title="仅管理员可维护" @click="openChangelogManage">维护</button>
             <span class="board-sub" v-else>{{ todayText }}</span>
           </div>
 
@@ -157,6 +158,9 @@
         <el-button @click="announceVisible = false">关闭</el-button>
       </template>
     </el-dialog>
+
+    <!-- 更新日志历史记录（全屏弹窗，跳转发自登录页「查看全部日志」） -->
+    <ChangelogHistoryDialog v-model="changelogHistoryVisible" />
 
     <!-- 更新日志维护（登录页隐藏入口：管理员账号+密码验证后 CRUD） -->
     <el-dialog
@@ -379,6 +383,7 @@ import { startIdleDetector } from '../utils/idle-detector'
 import { useNotificationStore } from '../stores/notifications'
 import { getLunarFestivals } from '../utils/lunarFestival'
 import AnnouncementPublicReads from '../components/AnnouncementPublicReads.vue'
+import ChangelogHistoryDialog from '../components/ChangelogHistoryDialog.vue'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
@@ -604,6 +609,7 @@ const activeAnnounce = ref<any>({})
 const infoTab = ref<'announce' | 'changelog'>('announce')
 const changelogs = ref<any[]>([])
 const changelogLoaded = ref(false)
+const changelogHistoryVisible = ref(false)
 const CL_TYPES = ['新增', '优化', '修复', '调整', '运维', '文档', '其他']
 
 async function loadChangelogs() {
