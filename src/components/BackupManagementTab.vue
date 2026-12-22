@@ -23,7 +23,7 @@
             {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column v-if="isAdmin" label="操作" width="320" align="center">
+        <el-table-column v-if="isAdmin" label="操作" width="380" align="center">
           <template #default="{ row }">
             <div class="op-btns">
               <el-button size="small" @click="handleDownload(row)">下载SQL</el-button>
@@ -36,6 +36,31 @@
       </el-table>
     </div>
 
+    <!-- 恢复确认：先选模式，再输入 RESTORE 二次确认 -->
+    <el-dialog v-model="restoreConfirmVisible" title="恢复确认" width="560px" :close-on-click-modal="false">
+      <div class="restore-confirm">
+        <p class="rc-target">备份文件：<span class="file-name">{{ restoreTarget?.name }}</span></p>
+        <div class="rc-mode-label">恢复模式</div>
+        <el-radio-group v-model="restoreMode" class="rc-modes">
+          <el-radio label="diff" class="rc-mode">
+            <div class="rc-mode-title">差异补齐（推荐）</div>
+            <div class="rc-mode-desc">只补回被删的表、行与附件，保留现有数据，通常几秒完成</div>
+          </el-radio>
+          <el-radio label="full" class="rc-mode">
+            <div class="rc-mode-title">完全还原</div>
+            <div class="rc-mode-desc">清掉备份后的所有改动，库回到备份时点，大库较慢</div>
+          </el-radio>
+        </el-radio-group>
+        <p class="rc-hint">恢复前系统会自动生成快照；差异补齐不会删除现有数据。</p>
+        <p class="rc-input-label">请输入 <b>RESTORE</b> 确认恢复：</p>
+        <el-input v-model="restoreInput" placeholder="RESTORE" />
+      </div>
+      <template #footer>
+        <el-button @click="restoreConfirmVisible = false">取消</el-button>
+        <el-button type="danger" :disabled="restoreInput !== 'RESTORE'" @click="confirmRestore">确认恢复</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 恢复结果：成功/失败都给明确反馈，不再"点了没反应" -->
     <el-dialog v-model="resultVisible" title="恢复结果" width="520px" :close-on-click-modal="false">
       <div v-if="restoreResult" class="restore-result">
@@ -43,8 +68,14 @@
           {{ restoreResult.success ? '✓' : '✕' }}
         </div>
         <div class="restore-result-body">
-          <p class="restore-result-title">{{ restoreResult.success ? '恢复成功' : '恢复失败' }}</p>
+          <p class="restore-result-title">
+            {{ restoreResult.success ? '恢复成功' : '恢复失败' }}
+            <el-tag v-if="restoreResult.data && restoreResult.data.mode" size="small" :type="restoreResult.data.mode === 'diff' ? 'success' : 'warning'" style="margin-left: 8px">
+              {{ restoreResult.data.mode === 'diff' ? '差异补齐' : '完全还原' }}
+            </el-tag>
+          </p>
           <p class="restore-result-msg">{{ restoreResult.message }}</p>
+          <p v-if="restoreResult.data && restoreResult.data.mode === 'diff'" class="restore-result-meta">新建 {{ restoreResult.data.createdTables }} 张表 · 补齐 {{ restoreResult.data.patchedTables }} 张表 {{ restoreResult.data.patchedRows }} 行 · 补附件 {{ restoreResult.data.filesAdded }} 个</p>
           <p v-if="restoreResult.data && restoreResult.data.snapshot" class="restore-result-meta">恢复前快照：{{ restoreResult.data.snapshot }}</p>
           <p v-if="restoreResult.data && restoreResult.data.table" class="restore-result-meta">失败表：{{ restoreResult.data.table }}</p>
         </div>
@@ -91,6 +122,10 @@ const loading = ref(false)
 const creating = ref(false)
 const backups = ref<BackupItem[]>([])
 const restoringName = ref('')
+const restoreConfirmVisible = ref(false)
+const restoreTarget = ref<BackupItem | null>(null)
+const restoreMode = ref<'diff' | 'full'>('diff')
+const restoreInput = ref('')
 const resultVisible = ref(false)
 const restoreResult = ref<any>(null)
 const historyVisible = ref(false)
@@ -194,51 +229,48 @@ function handleDelete(row: BackupItem) {
 }
 
 function handleRestore(row: BackupItem) {
-  ElMessageBox.prompt(
-    `将使用备份"${row.name}"覆盖恢复当前数据库；若该备份含附件包，上传附件会一并还原（以备份时点覆盖当前 uploads 目录）。恢复前系统会自动生成恢复前快照。\n此操作不可撤销，请输入 RESTORE 确认：`,
-    '恢复确认',
-    {
-      confirmButtonText: '确认恢复',
-      cancelButtonText: '取消',
-      type: 'warning',
-      inputPattern: /^RESTORE$/,
-      inputErrorMessage: '请输入 RESTORE 确认恢复'
-    }
-  ).then(async ({ value }) => {
-    if (value !== 'RESTORE') return
-    restoringName.value = row.name
-    // 全屏遮罩：恢复期间持续可见，避免"点了没反应"的错觉
-    const loadingEl = ElLoading.service({
-      lock: true,
-      text: '正在恢复数据库，请勿关闭页面…',
-      background: 'rgba(0, 0, 0, 0.65)'
+  restoreTarget.value = row
+  restoreMode.value = 'diff'
+  restoreInput.value = ''
+  restoreConfirmVisible.value = true
+}
+
+async function confirmRestore() {
+  const row = restoreTarget.value
+  if (!row || restoreInput.value !== 'RESTORE') return
+  restoreConfirmVisible.value = false
+  restoringName.value = row.name
+  // 全屏遮罩：恢复期间持续可见，避免"点了没反应"的错觉
+  const loadingEl = ElLoading.service({
+    lock: true,
+    text: '正在恢复数据库，请勿关闭页面…',
+    background: 'rgba(0, 0, 0, 0.65)'
+  })
+  try {
+    const res = await fetch(`/api/backups/${encodeURIComponent(row.name)}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'RESTORE', mode: restoreMode.value })
     })
-    try {
-      const res = await fetch(`/api/backups/${encodeURIComponent(row.name)}/restore`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: 'RESTORE' })
-      })
-      const json = await res.json()
-      restoreResult.value = {
-        success: !!json.success,
-        message: json.message || (json.success ? '恢复成功' : '恢复失败'),
-        data: json.data || null
-      }
-      resultVisible.value = true
-      if (json.success) fetchBackups()
-    } catch {
-      restoreResult.value = {
-        success: false,
-        message: '恢复失败：网络异常或服务端未响应，请检查服务端日志',
-        data: null
-      }
-      resultVisible.value = true
-    } finally {
-      loadingEl.close()
-      restoringName.value = ''
+    const json = await res.json()
+    restoreResult.value = {
+      success: !!json.success,
+      message: json.message || (json.success ? '恢复成功' : '恢复失败'),
+      data: json.data || null
     }
-  }).catch(() => {})
+    resultVisible.value = true
+    if (json.success) fetchBackups()
+  } catch {
+    restoreResult.value = {
+      success: false,
+      message: '恢复失败：网络异常或服务端未响应，请检查服务端日志',
+      data: null
+    }
+    resultVisible.value = true
+  } finally {
+    loadingEl.close()
+    restoringName.value = ''
+  }
 }
 
 async function openRestoreHistory() {
@@ -270,8 +302,18 @@ onMounted(() => {
 .backup-actions { display: flex; align-items: center; gap: 12px; }
 .backup-tip { font-size: 12px; color: #999; }
 .backup-container { min-height: 240px; }
-.op-btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.op-btns { display: flex; flex-wrap: nowrap; gap: 6px; justify-content: center; white-space: nowrap; }
+.op-btns .el-button + .el-button { margin-left: 0; }
 .file-name { font-family: Consolas, Monaco, monospace; font-size: 13px; color: #333; }
+.rc-target { margin: 0 0 14px; font-size: 13px; color: #606266; }
+.rc-mode-label { font-size: 13px; font-weight: 600; color: #303133; margin-bottom: 10px; }
+.rc-modes { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.rc-mode { height: auto; align-items: flex-start; margin-right: 0; white-space: normal; }
+.rc-mode :deep(.el-radio__input) { margin-top: 3px; }
+.rc-mode-title { font-size: 13px; font-weight: 600; color: #303133; line-height: 1.4; }
+.rc-mode-desc { font-size: 12px; color: #909399; line-height: 1.5; margin-top: 2px; }
+.rc-hint { font-size: 12px; color: #909399; margin: 14px 0 0; line-height: 1.5; }
+.rc-input-label { font-size: 13px; color: #606266; margin: 16px 0 8px; }
 .restore-result { display: flex; gap: 14px; align-items: flex-start; }
 .restore-result-icon { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; flex-shrink: 0; }
 .restore-result-icon.ok { background: #e8f5e9; color: #2e7d32; }

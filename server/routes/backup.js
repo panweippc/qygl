@@ -105,6 +105,84 @@ function splitBackupByTable(sql) {
   }));
 }
 
+/**
+ * 解析单表备份块：拆出建表语句（DROP+CREATE）与逐行 INSERT 数组。
+ * 备份由本系统生成，INSERT 均为单行 `INSERT INTO ... VALUES (...);`，按行过滤即可。
+ */
+function parseTableBlock(blockSql) {
+  const lines = blockSql.split('\n');
+  const firstInsert = lines.findIndex(l => /^INSERT INTO /.test(l));
+  const createSql = (firstInsert < 0 ? lines : lines.slice(0, firstInsert)).join('\n');
+  const insertLines = lines.filter(l => /^INSERT INTO /.test(l));
+  return { createSql, insertLines };
+}
+
+/**
+ * 差异补齐模式：逐表比对当前库与备份，只补缺失的表/行/附件，不删现有数据。
+ *  - 表不存在          → 建表并灌入备份数据
+ *  - 表存在且行数偏少  → 用 INSERT IGNORE 只补主键缺失的行（内容变更不在本粒度处理范围）
+ *  - 行数一致或更多    → 跳过
+ * 附件：解压到临时目录，只复制当前 uploads 中缺失的文件，不清空目录。
+ */
+async function restoreDiff(conn, blocks, filesZip) {
+  const stat = { createdTables: 0, patchedTables: 0, patchedRows: 0, filesAdded: 0, skippedTables: [], filesRestored: false };
+  for (const block of blocks) {
+    if (!/^[A-Za-z0-9_]+$/.test(block.table)) throw new Error(`备份中存在非法表名：${block.table}`);
+    if (RESTORE_SKIP_TABLES.includes(block.table)) { stat.skippedTables.push(block.table); continue; }
+    const { createSql, insertLines } = parseTableBlock(block.sql);
+    const [existRows] = await conn.query(
+      'SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?',
+      [block.table]
+    );
+    if (!existRows[0].n) {
+      if (createSql.trim()) await conn.query(createSql);
+      if (insertLines.length) await conn.query(insertLines.join('\n'));
+      stat.createdTables++;
+      stat.patchedRows += insertLines.length;
+    } else {
+      const [before] = await conn.query(`SELECT COUNT(*) AS n FROM \`${block.table}\``);
+      const beforeN = before[0].n;
+      if (insertLines.length && beforeN < insertLines.length) {
+        const ignoreSql = insertLines.map(l => l.replace(/^INSERT INTO /, 'INSERT IGNORE INTO ')).join('\n');
+        await conn.query(ignoreSql);
+        const [after] = await conn.query(`SELECT COUNT(*) AS n FROM \`${block.table}\``);
+        stat.patchedRows += Math.max(0, after[0].n - beforeN);
+        stat.patchedTables++;
+      }
+    }
+  }
+  if (filesZip && fs.existsSync(filesZip)) {
+    const tmpDir = path.join(path.dirname(filesZip), '_restore_files_' + Date.now());
+    try {
+      unzipTo(filesZip, tmpDir);
+      const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const collect = (dir, relBase) => {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const src = path.join(dir, entry.name);
+          const rel = relBase ? relBase + '/' + entry.name : entry.name;
+          if (entry.isDirectory()) collect(src, rel);
+          else {
+            const dest = path.join(uploadsDir, rel);
+            if (!fs.existsSync(dest)) {
+              fs.mkdirSync(path.dirname(dest), { recursive: true });
+              fs.copyFileSync(src, dest);
+              stat.filesAdded++;
+            }
+          }
+        }
+      };
+      collect(tmpDir, '');
+      rmDir(tmpDir);
+      stat.filesRestored = true;
+    } catch (fe) {
+      rmDir(tmpDir);
+      throw new Error('附件差异补齐失败: ' + fe.message);
+    }
+  }
+  return stat;
+}
+
 // 列出所有备份文件
 router.get('/backups', adminOnly, async (req, res) => {
   try {
@@ -337,73 +415,99 @@ router.post('/backups/:file/restore', adminOnly, async (req, res) => {
     // 批量导入加速：临时关闭唯一性检查（仅本会话，连接关闭即失效），对大批量 INSERT 有收益
     await restoreConn.query('SET SESSION unique_checks = 0');
 
+    // 恢复模式：full=完全还原（默认，兼容旧调用）；diff=差异补齐（只补缺失）
+    const requestedMode = req.body.mode === 'diff' ? 'diff' : 'full';
     const sql = fs.readFileSync(full, 'utf8');
     const blocks = splitBackupByTable(sql);
+    // 老备份无法按表切分时，差异模式不安全，自动回退为完全还原
+    const mode = (requestedMode === 'diff' && !blocks) ? 'full' : requestedMode;
+    const modeLabel = mode === 'diff' ? '差异补齐' : '完全还原';
+    const baseName = path.basename(req.params.file).replace(/\.sql$/, '');
+    const filesZip = path.join(BACKUP_DIR, baseName + '_files.zip');
     let restoredTables = 0;
     const skippedTables = [];
+    let diffStat = null;
+    let filesRestored = false;
 
-    if (!blocks) {
-      // 老备份无法按表切分：整段重放（兼容历史文件）
-      await restoreConn.query(sql);
+    if (mode === 'diff') {
+      // 差异补齐：逐表比对，只补缺失的表/行/附件，不删现有数据
+      diffStat = await restoreDiff(restoreConn, blocks, filesZip);
+      skippedTables.push(...diffStat.skippedTables);
+      filesRestored = diffStat.filesRestored;
     } else {
-      // 剔除需跳过的表（如 monitor_metrics 监控表），保留其余块
-      const kept = blocks.filter(b => {
-        if (RESTORE_SKIP_TABLES.includes(b.table)) { skippedTables.push(b.table); return false; }
-        return true;
-      });
-      restoredTables = kept.length;
-      // 优先整段重放；若中途失败则降级逐表执行，定位到具体出错的表并回传真实原因
-      try {
-        await restoreConn.query(kept.map(b => b.sql).join('\n'));
-      } catch (bulkErr) {
-        for (const block of kept) {
-          try {
-            await restoreConn.query(block.sql);
-          } catch (e) {
-            const err = new Error(`恢复表「${block.table}」失败：${e.message || e.code || '未知原因'}`);
-            err.table = block.table;
-            err.code = e.code;
-            throw err;
+      // 完全还原：整段重放，失败降级逐表定位
+      if (!blocks) {
+        await restoreConn.query(sql);
+      } else {
+        const kept = blocks.filter(b => {
+          if (RESTORE_SKIP_TABLES.includes(b.table)) { skippedTables.push(b.table); return false; }
+          return true;
+        });
+        restoredTables = kept.length;
+        try {
+          await restoreConn.query(kept.map(b => b.sql).join('\n'));
+        } catch (bulkErr) {
+          for (const block of kept) {
+            try {
+              await restoreConn.query(block.sql);
+            } catch (e) {
+              const err = new Error(`恢复表「${block.table}」失败：${e.message || e.code || '未知原因'}`);
+              err.table = block.table;
+              err.code = e.code;
+              throw err;
+            }
           }
+        }
+      }
+      // 附件：完全还原为清空后整体覆盖
+      if (fs.existsSync(filesZip)) {
+        const tmpDir = path.join(BACKUP_DIR, '_restore_files_' + Date.now());
+        try {
+          unzipTo(filesZip, tmpDir);
+          const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
+          fs.mkdirSync(uploadsDir, { recursive: true });
+          clearDir(uploadsDir);
+          copyDir(tmpDir, uploadsDir);
+          rmDir(tmpDir);
+          filesRestored = true;
+        } catch (fe) {
+          rmDir(tmpDir);
+          throw new Error('附件恢复失败: ' + fe.message);
         }
       }
     }
     await restoreConn.query('SET FOREIGN_KEY_CHECKS = 1');
 
-    // 附件恢复：若备份包含同名 _files.zip，则一并还原 uploads/
-    let filesRestored = false;
-    const baseName = path.basename(req.params.file).replace(/\.sql$/, '');
-    const filesZip = path.join(BACKUP_DIR, baseName + '_files.zip');
-    if (fs.existsSync(filesZip)) {
-      const tmpDir = path.join(BACKUP_DIR, '_restore_files_' + Date.now());
-      try {
-        unzipTo(filesZip, tmpDir);
-        const uploadsDir = path.join(__dirname, '..', '..', 'uploads');
-        fs.mkdirSync(uploadsDir, { recursive: true });
-        clearDir(uploadsDir);
-        copyDir(tmpDir, uploadsDir);
-        rmDir(tmpDir);
-        filesRestored = true;
-      } catch (fe) {
-        rmDir(tmpDir);
-        throw new Error('附件恢复失败: ' + fe.message);
-      }
-    }
-
     const elapsedMs = Date.now() - startedAt;
-    const detail = `从备份恢复数据库，恢复前快照：${snapName}，恢复 ${restoredTables} 张表`
+    const statText = diffStat
+      ? `新建 ${diffStat.createdTables} 张表、补齐 ${diffStat.patchedTables} 张表共 ${diffStat.patchedRows} 行、补附件 ${diffStat.filesAdded} 个`
+      : `恢复 ${restoredTables} 张表`;
+    const detail = `从备份${modeLabel}数据库，恢复前快照：${snapName}，${statText}`
       + (skippedTables.length ? `，跳过：${skippedTables.join('、')}` : '')
-      + (filesRestored ? '，附件已一并恢复' : '')
+      + (filesRestored ? '，附件已处理' : '')
       + `，耗时 ${(elapsedMs / 1000).toFixed(1)} 秒`;
     await writeLog('backup_restore', detail);
 
     res.json({
       success: true,
-      message: `恢复成功：${restoredTables} 张表`
+      message: `${modeLabel}成功：${statText}`
         + (skippedTables.length ? `，跳过 ${skippedTables.length} 张监控表` : '')
-        + (filesRestored ? '，附件已还原' : '')
+        + (filesRestored ? '，附件已处理' : '')
         + `，耗时 ${(elapsedMs / 1000).toFixed(1)} 秒`,
-      data: { snapshot: snapName, tables: restoredTables, skippedTables, filesRestored, elapsedMs }
+      data: {
+        mode,
+        snapshot: snapName,
+        tables: restoredTables,
+        skippedTables,
+        filesRestored,
+        ...(diffStat ? {
+          createdTables: diffStat.createdTables,
+          patchedTables: diffStat.patchedTables,
+          patchedRows: diffStat.patchedRows,
+          filesAdded: diffStat.filesAdded,
+        } : {}),
+        elapsedMs,
+      }
     });
   } catch (error) {
     console.error('恢复备份失败:', error);
