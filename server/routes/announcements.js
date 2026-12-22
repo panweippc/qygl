@@ -23,6 +23,9 @@ const CATEGORIES = ['公司公告', '人事通知', '行政通知', '制度规�
 const STATUSES = ['草稿', '已发布'];
 // 紧急程度：登录页据此着色（普通=蓝 / 重要=橙 / 紧急=红）
 const PRIORITIES = ['普通', '重要', '紧急'];
+// 阅读回执应读范围：排除名单（用户指定：李智鑫、张海琼不纳入应读统计；如调整只需改此常量）
+// 仅影响"应读分母/未读名单"口径；已读记录按实际记名展示，不做拦截
+const READS_EXCLUDE_NAMES = ['李智鑫', '张海琼'];
 
 let schemaReady = null;
 
@@ -141,6 +144,18 @@ function parseAttachments(v) {
 
 /* ============================ 公开端（登录页，免鉴权） ============================ */
 
+/** 是否在应读名单内（在职/试用期且不在排除名单）——公开记名只接受应读人员，避免冒填脏数据 */
+async function isEligibleReader(pool, name) {
+  const clean = cleanText(name).trim();
+  if (!clean || clean === '系统') return false;
+  const [rows] = await pool.execute(
+    `SELECT COUNT(*) AS c FROM employees
+     WHERE name = ? AND status IN ('在职','试用期') AND name NOT IN (${READS_EXCLUDE_NAMES.map(() => '?').join(',')})`,
+    [clean, ...READS_EXCLUDE_NAMES]
+  );
+  return Number(rows[0].c) > 0;
+}
+
 // 平台概览指标（登录页「实时数据看板」）
 router.get('/public/overview', async (req, res) => {
   const { pool } = req.app.locals;
@@ -244,6 +259,55 @@ router.get('/public/announcements/:id', async (req, res) => {
   }
 });
 
+// 公开记名（登录页未登录态）：打开公告即以登录页已填用户名填入，仅应读名单内才记名
+router.post('/public/announcements/:id/read', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.json({ success: false, message: '公告不存在' });
+    let name = cleanText(req.body?.username || req.body?.name || '').trim();
+    if (/^emp_/.test(name)) name = (name.split('_')[1] || name);
+    if (!name || name === '系统') return res.json({ success: false, message: '请先填写用户名' });
+    const [ann] = await pool.execute("SELECT id FROM announcements WHERE id = ? AND status = '已发布' AND is_deleted = 0 LIMIT 1", [id]);
+    if (ann.length === 0) return res.json({ success: false, message: '公告不存在或未发布' });
+    if (!(await isEligibleReader(pool, name))) {
+      return res.json({ success: false, message: '该用户不在应读名单内，未记名' });
+    }
+    await pool.execute(
+      'INSERT IGNORE INTO announcement_reads (announcement_id, username, read_at) VALUES (?, ?, NOW())',
+      [id, name]
+    );
+    res.json({ success: true, data: { announcementId: id, username: name } });
+  } catch (error) {
+    console.error('公开记录公告阅读回执失败:', error);
+    res.json({ success: false, message: '记录阅读回执失败' });
+  }
+});
+
+// 公开已读名单（登录页未登录态）：只读，仅列已读（姓名+首次阅读时间），不列未读、不含部门/统计/发布人操作
+router.get('/public/announcements/:id/reads', async (req, res) => {
+  const { pool } = req.app.locals;
+  try {
+    await ensureAnnouncementsSchema(pool);
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.json({ success: false, message: '公告不存在' });
+    const [ann] = await pool.execute("SELECT id FROM announcements WHERE id = ? AND status = '已发布' AND is_deleted = 0 LIMIT 1", [id]);
+    if (ann.length === 0) return res.json({ success: false, message: '公告不存在或未发布' });
+    const [reads] = await pool.execute(
+      `SELECT username, read_at FROM announcement_reads WHERE announcement_id = ? ORDER BY read_at ASC, username ASC`,
+      [id]
+    );
+    const list = reads
+      .map(r => ({ name: String(r.username || '').trim(), readAt: r.read_at ? String(r.read_at).replace('T', ' ').slice(0, 16) : '' }))
+      .filter(r => r.name && !READS_EXCLUDE_NAMES.includes(r.name));
+    res.json({ success: true, data: { announcementId: id, readCount: list.length, reads: list } });
+  } catch (error) {
+    console.error('获取公开已读名单失败:', error);
+    res.json({ success: false, message: '获取已读名单失败', data: { reads: [] } });
+  }
+});
+
 /* ============================ 管理端（公告管理菜单） ============================ */
 
 // 列表（分页 + 关键字 + 状态筛选）
@@ -272,8 +336,11 @@ router.get('/announcements', requireAnnounceAdmin, async (req, res) => {
        LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       params
     );
-    // 阅读回执统计：应读分母 = 在职/试用期员工数；已读 = 各公告回执数
-    const [[{ eligible }]] = await pool.query("SELECT COUNT(*) AS eligible FROM employees WHERE status IN ('在职','试用期')");
+    // 阅读回执统计：应读分母 = 在职/试用期员工数 - 排除名单；已读 = 各公告回执数
+    const [[{ eligible }]] = await pool.query(
+      "SELECT COUNT(*) AS eligible FROM employees WHERE status IN ('在职','试用期') AND name NOT IN (?)",
+      [READS_EXCLUDE_NAMES]
+    );
     const readCountMap = new Map();
     if (rows.length) {
       const ids = rows.map(r => r.id);
@@ -338,10 +405,13 @@ function isAnnouncementOwner(req, publisher) {
   return operator === '管理员' || /^admin$/i.test(operator) || (!!pub && pub === operator);
 }
 
-/** 组装回执数据：应读分母 = 全体在职/试用期员工；已读 = 有回执记录；按部门分组 */
+/** 组装回执数据：应读分母 = 在职/试用期员工 - 排除名单；已读 = 有回执记录；按部门分组 */
 async function buildReadsData(pool, id, publisher, operator) {
   const [emps] = await pool.execute(
-    "SELECT name, department FROM employees WHERE status IN ('在职','试用期') ORDER BY department, name"
+    `SELECT name, department FROM employees
+     WHERE status IN ('在职','试用期') AND name NOT IN (${READS_EXCLUDE_NAMES.map(() => '?').join(',')})
+     ORDER BY department, name`,
+    READS_EXCLUDE_NAMES
   );
   const [reads] = await pool.execute(
     'SELECT username, read_at FROM announcement_reads WHERE announcement_id = ?',
@@ -369,9 +439,9 @@ async function buildReadsData(pool, id, publisher, operator) {
     if (read) readCount++;
     pushMember(e.department, name, read, readAt);
   }
-  // 回执中存在但不在在职员工名单里的（如已离职/内置管理员），单列「其他人员」组，不影响分母
+  // 回执中存在但不在应读名单里的（如已离职/内置管理员），单列「其他人员」组，不影响分母；排除名单不展示
   for (const [name, readAt] of readMap.entries()) {
-    if (!eligibleNames.has(name)) pushMember('其他人员', name, true, readAt);
+    if (!eligibleNames.has(name) && !READS_EXCLUDE_NAMES.includes(name)) pushMember('其他人员', name, true, readAt);
   }
   const groups = [...groupMap.values()].sort((a, b) => a.department.localeCompare(b.department, 'zh-CN'));
   const total = eligibleNames.size;
@@ -396,6 +466,9 @@ router.post('/announcements/:id/read', async (req, res) => {
     if (!id) return res.json({ success: false, message: '公告不存在' });
     const name = readUserName(req);
     if (!name || name === '系统') return res.json({ success: false, message: '未登录，不记名' });
+    if (READS_EXCLUDE_NAMES.includes(name)) {
+      return res.json({ success: true, data: { announcementId: id, username: name, skipped: true } });
+    }
     const [ann] = await pool.execute("SELECT id FROM announcements WHERE id = ? AND status = '已发布' AND is_deleted = 0 LIMIT 1", [id]);
     if (ann.length === 0) return res.json({ success: false, message: '公告不存在或未发布' });
     await pool.execute(

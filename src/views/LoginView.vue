@@ -149,8 +149,8 @@
             </template>
           </div>
         </div>
-        <!-- 阅读情况：仅登录态显示（未登录无法识别身份，不记名、不显示名单） -->
-        <AnnouncementReadsPanel v-if="hasLoginToken && activeAnnounce.id" :announcement-id="activeAnnounce.id" />
+        <!-- 已读名单：只读，默认折叠，点击展开（未登录态取登录页已填用户名记名） -->
+        <AnnouncementPublicReads v-if="activeAnnounce.id" :announcement-id="activeAnnounce.id" />
       </div>
       <template #footer>
         <el-button @click="announceVisible = false">关闭</el-button>
@@ -377,7 +377,7 @@ import { reinitSocket } from '../services/socket'
 import { startIdleDetector } from '../utils/idle-detector'
 import { useNotificationStore } from '../stores/notifications'
 import { getLunarFestivals } from '../utils/lunarFestival'
-import AnnouncementReadsPanel from '../components/AnnouncementReadsPanel.vue'
+import AnnouncementPublicReads from '../components/AnnouncementPublicReads.vue'
 
 const router = useRouter()
 const notificationStore = useNotificationStore()
@@ -598,7 +598,6 @@ const announcements = ref<any[]>([])
 const announceVisible = ref(false)
 const announceDetail = ref('')
 const activeAnnounce = ref<any>({})
-const hasLoginToken = computed(() => !!localStorage.getItem('token'))
 
 // ===== 登录页左侧面板：更新日志（免鉴权公开读取 + 登录页隐藏入口维护） =====
 const infoTab = ref<'announce' | 'changelog'>('announce')
@@ -892,15 +891,19 @@ async function loadHolidays() {
 async function openAnnouncement(a: any) {
   activeAnnounce.value = a
   announceDetail.value = ''
-  // 已登录用户打开公告详情先记名，再展示弹窗（保证阅读情况列表含本人）
-  const tk = localStorage.getItem('token') || ''
-  if (tk && a?.id) {
+  // 点开公告即记名：取登录页已填用户名框的值（未登录态也可记名，无需 token）
+  const readerName = String(loginForm.username || '').trim()
+  if (readerName && a?.id) {
+    // 先记名再打开弹窗，保证展开名单时已含本人；失败也不阻断
     try {
-      await fetch(`/api/announcements/${a.id}/read`, {
+      await fetch(`/api/public/announcements/${a.id}/read`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${tk}` },
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: readerName }),
       })
     } catch (e) { /* 记名失败不阻断正文阅读 */ }
+  } else if (!readerName) {
+    ElMessage.info('如需计入已读名单，请先在登录框填写姓名')
   }
   announceVisible.value = true
   try {

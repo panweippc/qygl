@@ -7,6 +7,8 @@ const PUBLIC_PATHS = [
   { method: 'GET', path: '/health' },
   { method: 'GET', path: '/captcha' },
   { method: 'GET', path: '/public/announcements', prefix: true },
+  // 登录页点开公告即记名：取登录页已填用户名，免鉴权（接口内部按用户名白名单校验，不信任任意填值）
+  { method: 'POST', path: '/public/announcements', prefix: true },
   { method: 'GET', path: '/public/overview' },
   { method: 'GET', path: '/public/admin-contact' },
   { method: 'GET', path: '/public/holidays' },
