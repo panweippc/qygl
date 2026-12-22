@@ -82,6 +82,29 @@ const backupHeader = (dbName, tables, rows) => {
   return lines.join('\n') + '\n\n';
 };
 
+// 恢复时跳过的表：监控/统计类实时数据，不参与业务，恢复会破坏当前监控状态
+const RESTORE_SKIP_TABLES = ['monitor_metrics'];
+
+/**
+ * 将备份 SQL 按表切分为若干块，每块 = DROP + CREATE + 该表全部 INSERT。
+ * 以行首的 DROP TABLE IF EXISTS `xxx`; 为边界（备份文件里 DROP 均在行首），
+ * 避免按分号切分时误伤 INSERT 值中的分号/换行。
+ * 老备份若无法识别则返回 null，由调用方回退整段重放。
+ */
+function splitBackupByTable(sql) {
+  const re = /^DROP TABLE IF EXISTS `([^`]+)`;/gm;
+  const boundaries = [];
+  let m;
+  while ((m = re.exec(sql)) !== null) {
+    boundaries.push({ table: m[1], start: m.index });
+  }
+  if (boundaries.length === 0) return null;
+  return boundaries.map((b, i) => ({
+    table: b.table,
+    sql: sql.slice(b.start, i + 1 < boundaries.length ? boundaries[i + 1].start : sql.length),
+  }));
+}
+
 // 列出所有备份文件
 router.get('/backups', adminOnly, async (req, res) => {
   try {
@@ -290,16 +313,61 @@ router.post('/backups/:file/restore', adminOnly, async (req, res) => {
   }
   const snapName = `${process.env.DB_NAME || 'qyglfb'}_prerestore_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.sql`;
   const snapFull = path.join(BACKUP_DIR, snapName);
-  const restoreConn = await createConnection({ ...getDbConfig(), multipleStatements: true });
+  const startedAt = Date.now();
+  let restoreConn;
+  const writeLog = (action, detail) =>
+    createOperationLog(req.app.locals.pool, {
+      userId: String(req.user.id || ''),
+      username: req.user.username || '',
+      action,
+      module: 'system',
+      targetName: req.params.file,
+      detail,
+      ipAddress: req.headers['x-forwarded-for'] || req.socket.remoteAddress || ''
+    }).catch(() => { /* 审计失败不阻断恢复结果返回 */ });
+
   try {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
     fs.copyFileSync(full, snapFull);
 
+    restoreConn = await createConnection({ ...getDbConfig(), multipleStatements: true });
     // 兼容零日期等历史数据：重放前放开严格模式（NO_ZERO_DATE/STRICT），否则恢复会报 Incorrect datetime value
     await restoreConn.query("SET SESSION sql_mode = ''");
-    const sql = fs.readFileSync(full, 'utf8');
     await restoreConn.query('SET FOREIGN_KEY_CHECKS = 0');
-    await restoreConn.query(sql);
+    // 批量导入加速：临时关闭唯一性检查（仅本会话，连接关闭即失效），对大批量 INSERT 有收益
+    await restoreConn.query('SET SESSION unique_checks = 0');
+
+    const sql = fs.readFileSync(full, 'utf8');
+    const blocks = splitBackupByTable(sql);
+    let restoredTables = 0;
+    const skippedTables = [];
+
+    if (!blocks) {
+      // 老备份无法按表切分：整段重放（兼容历史文件）
+      await restoreConn.query(sql);
+    } else {
+      // 剔除需跳过的表（如 monitor_metrics 监控表），保留其余块
+      const kept = blocks.filter(b => {
+        if (RESTORE_SKIP_TABLES.includes(b.table)) { skippedTables.push(b.table); return false; }
+        return true;
+      });
+      restoredTables = kept.length;
+      // 优先整段重放；若中途失败则降级逐表执行，定位到具体出错的表并回传真实原因
+      try {
+        await restoreConn.query(kept.map(b => b.sql).join('\n'));
+      } catch (bulkErr) {
+        for (const block of kept) {
+          try {
+            await restoreConn.query(block.sql);
+          } catch (e) {
+            const err = new Error(`恢复表「${block.table}」失败：${e.message || e.code || '未知原因'}`);
+            err.table = block.table;
+            err.code = e.code;
+            throw err;
+          }
+        }
+      }
+    }
     await restoreConn.query('SET FOREIGN_KEY_CHECKS = 1');
 
     // 附件恢复：若备份包含同名 _files.zip，则一并还原 uploads/
@@ -322,22 +390,48 @@ router.post('/backups/:file/restore', adminOnly, async (req, res) => {
       }
     }
 
-    await createOperationLog(req.app.locals.pool, {
-      userId: String(req.user.id || ''),
-      username: req.user.username || '',
-      action: 'backup_restore',
-      module: 'system',
-      targetName: req.params.file,
-      detail: `从备份恢复数据库，恢复前快照：${snapName}` + (filesRestored ? '，附件已一并恢复' : ''),
-      ipAddress: req.headers['x-forwarded-for'] || req.socket.remoteAddress || ''
-    });
+    const elapsedMs = Date.now() - startedAt;
+    const detail = `从备份恢复数据库，恢复前快照：${snapName}，恢复 ${restoredTables} 张表`
+      + (skippedTables.length ? `，跳过：${skippedTables.join('、')}` : '')
+      + (filesRestored ? '，附件已一并恢复' : '')
+      + `，耗时 ${(elapsedMs / 1000).toFixed(1)} 秒`;
+    await writeLog('backup_restore', detail);
 
-    res.json({ success: true, message: filesRestored ? '恢复成功（含附件）' : '恢复成功', data: { snapshot: snapName } });
+    res.json({
+      success: true,
+      message: `恢复成功：${restoredTables} 张表`
+        + (skippedTables.length ? `，跳过 ${skippedTables.length} 张监控表` : '')
+        + (filesRestored ? '，附件已还原' : '')
+        + `，耗时 ${(elapsedMs / 1000).toFixed(1)} 秒`,
+      data: { snapshot: snapName, tables: restoredTables, skippedTables, filesRestored, elapsedMs }
+    });
   } catch (error) {
     console.error('恢复备份失败:', error);
-    res.status(500).json({ success: false, message: '恢复备份失败' });
+    const elapsedMs = Date.now() - startedAt;
+    await writeLog('backup_restore_failed',
+      `恢复备份失败：${error.message || error.code || '未知原因'}，快照：${snapName}，耗时 ${(elapsedMs / 1000).toFixed(1)} 秒`);
+    res.status(500).json({
+      success: false,
+      message: `恢复失败：${error.message || error.code || '未知原因'}`,
+      data: { snapshot: snapName, table: error.table || null, elapsedMs }
+    });
   } finally {
-    try { await restoreConn.end(); } catch (e) { /* ignore */ }
+    if (restoreConn) { try { await restoreConn.end(); } catch (e) { /* ignore */ } }
+  }
+});
+
+// 恢复历史（成功与失败均留痕，供前端"恢复历史"查询）
+router.get('/backups/restore-history', adminOnly, async (req, res) => {
+  try {
+    const [rows] = await req.app.locals.pool.query(
+      `SELECT id, username, action, targetName, detail, ipAddress, createdAt
+       FROM operation_logs WHERE action IN ('backup_restore','backup_restore_failed')
+       ORDER BY id DESC LIMIT 20`
+    );
+    res.json({ success: true, data: rows });
+  } catch (error) {
+    console.error('查询恢复历史失败:', error);
+    res.status(500).json({ success: false, message: '查询恢复历史失败' });
   }
 });
 

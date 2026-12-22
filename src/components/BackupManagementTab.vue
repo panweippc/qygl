@@ -4,6 +4,7 @@
       <h3 class="subsection-title">数据备份</h3>
       <div class="backup-actions">
         <span class="backup-tip">备份包含全部表结构、数据与上传附件（数据库 .sql + 附件 .zip 成对生成），兼容 MySQL 5.7</span>
+        <el-button v-if="isAdmin" @click="openRestoreHistory">恢复历史</el-button>
         <el-button type="primary" @click="handleCreateBackup" :loading="creating">立即备份</el-button>
       </div>
     </div>
@@ -27,19 +28,57 @@
             <div class="op-btns">
               <el-button size="small" @click="handleDownload(row)">下载SQL</el-button>
               <el-button v-if="row.hasFiles" size="small" type="warning" plain @click="handleDownloadFiles(row)">下载附件包</el-button>
-              <el-button size="small" type="danger" plain @click="handleRestore(row)">恢复</el-button>
+              <el-button size="small" type="danger" plain :loading="restoringName === row.name" @click="handleRestore(row)">恢复</el-button>
               <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
             </div>
           </template>
         </el-table-column>
       </el-table>
     </div>
+
+    <!-- 恢复结果：成功/失败都给明确反馈，不再"点了没反应" -->
+    <el-dialog v-model="resultVisible" title="恢复结果" width="520px" :close-on-click-modal="false">
+      <div v-if="restoreResult" class="restore-result">
+        <div class="restore-result-icon" :class="restoreResult.success ? 'ok' : 'fail'">
+          {{ restoreResult.success ? '✓' : '✕' }}
+        </div>
+        <div class="restore-result-body">
+          <p class="restore-result-title">{{ restoreResult.success ? '恢复成功' : '恢复失败' }}</p>
+          <p class="restore-result-msg">{{ restoreResult.message }}</p>
+          <p v-if="restoreResult.data && restoreResult.data.snapshot" class="restore-result-meta">恢复前快照：{{ restoreResult.data.snapshot }}</p>
+          <p v-if="restoreResult.data && restoreResult.data.table" class="restore-result-meta">失败表：{{ restoreResult.data.table }}</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="resultVisible = false">知道了</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 恢复历史：成功与失败均留痕 -->
+    <el-dialog v-model="historyVisible" title="恢复历史" width="780px">
+      <el-table :data="restoreHistory" v-loading="historyLoading" style="width: 100%" empty-text="暂无恢复记录">
+        <el-table-column prop="createdAt" label="时间" width="180" />
+        <el-table-column label="结果" width="90">
+          <template #default="{ row }">
+            <el-tag :type="row.action === 'backup_restore' ? 'success' : 'danger'" size="small">
+              {{ row.action === 'backup_restore' ? '成功' : '失败' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="username" label="操作人" width="110" />
+        <el-table-column prop="targetName" label="备份文件" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="detail" label="详情" min-width="280" show-overflow-tooltip />
+      </el-table>
+      <template #footer>
+        <el-button @click="historyVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 
 interface BackupItem {
   name: string
@@ -51,6 +90,12 @@ interface BackupItem {
 const loading = ref(false)
 const creating = ref(false)
 const backups = ref<BackupItem[]>([])
+const restoringName = ref('')
+const resultVisible = ref(false)
+const restoreResult = ref<any>(null)
+const historyVisible = ref(false)
+const historyLoading = ref(false)
+const restoreHistory = ref<any[]>([])
 
 const isAdmin = computed(() => {
   const role = localStorage.getItem('role') || ''
@@ -161,6 +206,13 @@ function handleRestore(row: BackupItem) {
     }
   ).then(async ({ value }) => {
     if (value !== 'RESTORE') return
+    restoringName.value = row.name
+    // 全屏遮罩：恢复期间持续可见，避免"点了没反应"的错觉
+    const loadingEl = ElLoading.service({
+      lock: true,
+      text: '正在恢复数据库，请勿关闭页面…',
+      background: 'rgba(0, 0, 0, 0.65)'
+    })
     try {
       const res = await fetch(`/api/backups/${encodeURIComponent(row.name)}/restore`, {
         method: 'POST',
@@ -168,16 +220,42 @@ function handleRestore(row: BackupItem) {
         body: JSON.stringify({ confirm: 'RESTORE' })
       })
       const json = await res.json()
-      if (json.success) {
-        ElMessage.success('恢复成功，已自动生成恢复前快照')
-        fetchBackups()
-      } else {
-        ElMessage.error(json.message || '恢复失败')
+      restoreResult.value = {
+        success: !!json.success,
+        message: json.message || (json.success ? '恢复成功' : '恢复失败'),
+        data: json.data || null
       }
+      resultVisible.value = true
+      if (json.success) fetchBackups()
     } catch {
-      ElMessage.error('恢复失败，请检查服务端日志')
+      restoreResult.value = {
+        success: false,
+        message: '恢复失败：网络异常或服务端未响应，请检查服务端日志',
+        data: null
+      }
+      resultVisible.value = true
+    } finally {
+      loadingEl.close()
+      restoringName.value = ''
     }
   }).catch(() => {})
+}
+
+async function openRestoreHistory() {
+  historyVisible.value = true
+  historyLoading.value = true
+  try {
+    const json = await (await fetch('/api/backups/restore-history')).json()
+    if (json.success) {
+      restoreHistory.value = json.data || []
+    } else {
+      ElMessage.error(json.message || '获取恢复历史失败')
+    }
+  } catch {
+    ElMessage.error('获取恢复历史失败')
+  } finally {
+    historyLoading.value = false
+  }
 }
 
 onMounted(() => {
@@ -194,4 +272,12 @@ onMounted(() => {
 .backup-container { min-height: 240px; }
 .op-btns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .file-name { font-family: Consolas, Monaco, monospace; font-size: 13px; color: #333; }
+.restore-result { display: flex; gap: 14px; align-items: flex-start; }
+.restore-result-icon { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; flex-shrink: 0; }
+.restore-result-icon.ok { background: #e8f5e9; color: #2e7d32; }
+.restore-result-icon.fail { background: #ffebee; color: #c62828; }
+.restore-result-body { flex: 1; min-width: 0; }
+.restore-result-title { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #303133; }
+.restore-result-msg { margin: 0 0 8px; font-size: 13px; color: #606266; line-height: 1.6; overflow-wrap: anywhere; }
+.restore-result-meta { margin: 2px 0; font-size: 12px; color: #909399; overflow-wrap: anywhere; }
 </style>
