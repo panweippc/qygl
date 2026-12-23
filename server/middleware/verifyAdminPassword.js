@@ -19,7 +19,7 @@ export default async function verifyAdminPassword(req, res, next) {
     if (users.length === 0) {
       return res.status(403).json({ success: false, message: '无法验证当前登录用户' });
     }
-    if (!verifyPassword(String(adminPassword), users[0].password)) {
+    if (!await verifyPassword(String(adminPassword), users[0].password)) {
       return res.status(403).json({ success: false, message: '当前登录密码错误，操作已拒绝' });
     }
     next();

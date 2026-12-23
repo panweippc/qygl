@@ -56,11 +56,15 @@ export const verifyToken = (token) => {
 
 export const isHashed = (p) => typeof p === 'string' && (p.startsWith('$2a$') || p.startsWith('$2b$') || p.startsWith('$2y$'));
 
-export const hashPassword = (plain) => bcrypt.hashSync(String(plain), 10);
+// 哈希成本：8（约 40ms/次，较成本 10 的 ~150ms 明显降低集中登录排队；
+// 旧哈希自带成本因子，bcrypt.compare 会自动按哈希内记录的成本校验，无需迁移存量密码）
+const BCRYPT_COST = 8;
 
-export const verifyPassword = (plain, stored) => {
+export const hashPassword = (plain) => bcrypt.hash(String(plain), BCRYPT_COST);
+
+export const verifyPassword = async (plain, stored) => {
   if (!stored) return false;
-  if (isHashed(stored)) return bcrypt.compareSync(String(plain), stored);
+  if (isHashed(stored)) return bcrypt.compare(String(plain), stored);
   return String(stored) === String(plain);
 };
 

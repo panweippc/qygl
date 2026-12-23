@@ -76,7 +76,7 @@ router.delete('/file-categories/:id', requireOwnerOrRole(getCategoryOwner, ...CA
     // 密码二次确认：与登录密码比对，避免误删（分类删除会连带清除全部内容且不可恢复）
     const loginName = req.user?.username || req.user?.name || '';
     const [urows] = await pool.execute('SELECT password FROM users WHERE username = ?', [loginName]);
-    if (urows.length === 0 || !verifyPassword(password || '', urows[0].password)) {
+    if (urows.length === 0 || !await verifyPassword(password || '', urows[0].password)) {
       return res.status(403).json({ success: false, message: '密码错误，删除已取消' });
     }
     // 文件真实存在于该分类下，随分类一起删除

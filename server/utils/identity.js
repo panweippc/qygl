@@ -109,7 +109,7 @@ export async function verifyCurrentPassword(req) {
   const [users] = await pool.execute('SELECT password FROM users WHERE username = ?', [username]);
   if (users.length === 0) return false;
   const { verifyPassword } = await import('./security.js');
-  return verifyPassword(String(req.body?.adminPassword || ''), users[0].password);
+  return await verifyPassword(String(req.body?.adminPassword || ''), users[0].password);
 }
 
 // 兼容旧引用（部分文件 import 自 security.js 的 hashPassword）

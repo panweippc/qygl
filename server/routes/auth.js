@@ -112,10 +112,10 @@ router.get('/captcha', (req, res) => {
 });
 
 // 校验密码（兼容存量明文密码，成功后自动升级为 bcrypt 哈希）
-const matchUser = (users, password) => {
+const matchUser = async (users, password) => {
   if (!Array.isArray(users)) return null;
   for (const u of users) {
-    if (verifyPassword(password, u.password)) return u;
+    if (await verifyPassword(password, u.password)) return u;
   }
   return null;
 };
@@ -154,7 +154,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     // 1. 用户名精确匹配
     try {
       const [users] = await pool.execute('SELECT * FROM users WHERE username = ?', [username]);
-      user = matchUser(users, password);
+      user = await matchUser(users, password);
     } catch (error) {
       console.log('直接查询失败:', error.message);
     }
@@ -163,7 +163,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     if (!user) {
       try {
         const [users] = await pool.execute('SELECT * FROM users WHERE username LIKE ?', [`%${username}%`]);
-        user = matchUser(users, password);
+        user = await matchUser(users, password);
       } catch (error) {
         console.log('LIKE查询失败:', error.message);
       }
@@ -175,10 +175,10 @@ router.post('/login', loginLimiter, async (req, res) => {
         const [employees] = await pool.execute('SELECT * FROM employees WHERE name = ?', [username]);
         if (employees.length > 0) {
           const [users] = await pool.execute('SELECT * FROM users WHERE username = ?', [username]);
-          user = matchUser(users, password);
+          user = await matchUser(users, password);
           if (!user) {
             const [empUsers] = await pool.execute('SELECT * FROM users WHERE username LIKE ?', [`emp_${username}%`]);
-            user = matchUser(empUsers, password);
+            user = await matchUser(empUsers, password);
           }
         }
       } catch (error) {
@@ -231,7 +231,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     // 存量明文密码自动升级为 bcrypt 哈希
     if (!isHashed(user.password)) {
       try {
-        const hashed = hashPassword(password);
+        const hashed = await hashPassword(password);
         await pool.execute('UPDATE users SET password = ? WHERE id = ?', [hashed, user.id]);
         user.password = hashed;
       } catch (error) {

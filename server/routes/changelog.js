@@ -44,7 +44,7 @@ async function requireAdminCredential(req, res, next) {
       return res.status(403).json({ success: false, message: '管理员账号或密码错误' });
     }
     const row = rows[0];
-    if (!verifyPassword(pwd, row.password)) {
+    if (!await verifyPassword(pwd, row.password)) {
       return res.status(403).json({ success: false, message: '管理员账号或密码错误' });
     }
     req.adminOperator = row.username || user;

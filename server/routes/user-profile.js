@@ -93,14 +93,15 @@ router.post('/user/change-password', passwordLimiter, async (req, res) => {
     if (users.length === 0) {
       return res.json({ success: false, message: '用户不存在' });
     }
-    if (!verifyPassword(oldPassword, users[0].password)) {
+    if (!await verifyPassword(oldPassword, users[0].password)) {
       return res.json({ success: false, message: '旧密码错误' });
     }
     // 禁止新密码与旧密码相同
-    if (verifyPassword(newPassword, users[0].password)) {
+    if (await verifyPassword(newPassword, users[0].password)) {
       return res.json({ success: false, message: '新密码不能与旧密码相同' });
     }
-    await pool.execute('UPDATE users SET password = ? WHERE username = ?', [hashPassword(String(newPassword)), username]);
+    const newHashed = await hashPassword(String(newPassword));
+    await pool.execute('UPDATE users SET password = ? WHERE username = ?', [newHashed, username]);
     // 密码已修改，使该用户所有端（pc/mobile）旧会话失效（强制重新登录）
     if (userSessions) {
       userSessions.delete(`${username}|pc`);
