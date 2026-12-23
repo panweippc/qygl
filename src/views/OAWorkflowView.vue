@@ -691,52 +691,62 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="distributedDetailVisible" title="下发详情" width="760px" class="custom-dialog" :modal="false">
-      <el-descriptions :column="2" border size="small" class="detail-descriptions">
-        <el-descriptions-item
-          v-for="row in distributedDetailRows"
-          :key="row.label"
-          :label="row.label"
-        >
-          <span v-if="row.attachments && row.attachments.length">
-            <a
-              v-for="(f, i) in row.attachments"
-              :key="i"
-              href="javascript:void(0)"
-              class="attachment-link"
-              style="margin-right: 12px;"
-              @click.prevent="downloadAttachment(f)"
-            >📎 {{ f.name }}</a>
-          </span>
-          <span v-else>{{ row.value }}</span>
-        </el-descriptions-item>
-      </el-descriptions>
-      <div
-        class="detail-section lifecycle-block distributed-lifecycle"
-        v-if="lifecycleTimeline.length > 0"
-        style="margin-top: 16px; border-top: 1px solid #ebeef5; padding-top: 12px;"
-      >
-        <div class="detail-row lifecycle-head">
-          <span class="detail-label">{{ currentDetailType === 'project' ? '协同生命周期' : '审批生命周期' }}</span>
-          <span class="detail-value lifecycle-count">共 {{ lifecycleTimeline.length }} 个节点</span>
-        </div>
-        <div class="lifecycle-timeline">
-          <div
-            class="lifecycle-node"
-            :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute, 'lc-notice': node.isNotice, 'lc-notice-divider': node.noticeDivider }]"
-            v-for="(node, idx) in lifecycleTimeline"
-            :key="idx"
-          >
-            <div class="lc-dot"></div>
-            <div class="lc-body">
-              <div class="lc-meta">
-                <span class="lc-actor">{{ extractRealName(node.actor) }}</span>
-                <span class="lc-role" v-if="node.actorRole">{{ node.actorRole }}</span>
-                <span class="lc-action">{{ node.title }}</span>
-                <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
+    <el-dialog
+      v-model="distributedDetailVisible"
+      title="下发详情"
+      width="1180px"
+      class="custom-dialog detail-dialog-two-col"
+      :modal="false"
+    >
+      <div class="detail-content detail-two-col">
+        <div class="detail-columns">
+          <div class="detail-col-main">
+            <el-descriptions :column="2" border size="default" class="detail-descriptions">
+              <el-descriptions-item
+                v-for="row in distributedDetailRows"
+                :key="row.label"
+                :label="row.label"
+              >
+                <span v-if="row.attachments && row.attachments.length">
+                  <a
+                    v-for="(f, i) in row.attachments"
+                    :key="i"
+                    href="javascript:void(0)"
+                    class="attachment-link"
+                    style="margin-right: 12px;"
+                    @click.prevent="downloadAttachment(f)"
+                  >📎 {{ f.name }}</a>
+                </span>
+                <span v-else>{{ row.value }}</span>
+              </el-descriptions-item>
+            </el-descriptions>
+          </div>
+          <div class="detail-col-side" v-if="lifecycleTimeline.length > 0">
+            <div class="detail-section lifecycle-block">
+              <div class="detail-row lifecycle-head">
+                <span class="detail-label">{{ currentDetailType === 'project' ? '协同生命周期' : '审批生命周期' }}</span>
+                <span class="detail-value lifecycle-count">共 {{ lifecycleTimeline.length }} 个节点</span>
               </div>
-              <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
-              <div class="lc-note" v-if="node.processNote">处理意见：{{ node.processNote }}</div>
+              <div class="lifecycle-timeline">
+                <div
+                  class="lifecycle-node"
+                  :class="['lc-' + node.action, { 'lc-distribute': node.isDistribute, 'lc-notice': node.isNotice, 'lc-notice-divider': node.noticeDivider }]"
+                  v-for="(node, idx) in lifecycleTimeline"
+                  :key="idx"
+                >
+                  <div class="lc-dot"></div>
+                  <div class="lc-body">
+                    <div class="lc-meta">
+                      <span class="lc-actor">{{ extractRealName(node.actor) }}</span>
+                      <span class="lc-role" v-if="node.actorRole">{{ node.actorRole }}</span>
+                      <span class="lc-action">{{ node.title }}</span>
+                      <span class="lc-time" v-if="node.time">{{ formatReturnTime(node.time) }}</span>
+                    </div>
+                    <div class="lc-desc" v-if="node.desc">{{ node.desc }}<span v-if="node.statusText" :class="['process-status', node.statusProcessed ? 'done' : 'todo']">（{{ node.statusText }}）</span></div>
+                    <div class="lc-note" v-if="node.processNote">处理意见：{{ node.processNote }}</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -747,30 +757,42 @@
     </el-dialog>
 
     <!-- 知会处理弹窗：显示申请具体内容 + 知会须知 + 已处理按钮 -->
-    <el-dialog v-model="noticeProcessVisible" title="处理知会" width="820px" class="custom-dialog" :modal="false">
-      <div v-if="currentNotice" class="notice-process-body">
-        <el-descriptions :column="2" border size="small" class="detail-descriptions">
-          <el-descriptions-item label="申请类型">{{ getApplicationTypeLabel(currentNotice.applicationType) }}</el-descriptions-item>
-          <el-descriptions-item label="原申请编号">#{{ currentNotice.applicationId }}</el-descriptions-item>
-          <el-descriptions-item label="申请人">{{ currentNotice.applicant }}</el-descriptions-item>
-          <el-descriptions-item label="知会人">{{ currentNotice.notifiedBy }}</el-descriptions-item>
-          <el-descriptions-item label="知会时间">{{ formatDate(currentNotice.createdAt, true) }}</el-descriptions-item>
-          <el-descriptions-item label="处理状态">{{ currentNotice.status === '已处理' ? '已处理' : '待处理' }}</el-descriptions-item>
-        </el-descriptions>
-        <div class="notice-section">
-          <div class="notice-section-title">知会须知</div>
-          <div class="notice-section-content">{{ currentNotice.noticeText || '（知会人未填写须知）' }}</div>
-        </div>
-        <div class="notice-section">
-          <div class="notice-section-title">申请具体内容</div>
-          <el-descriptions :column="2" border size="small" class="detail-descriptions" v-if="noticeDetailRows.length">
-            <el-descriptions-item v-for="row in noticeDetailRows" :key="row.label" :label="row.label">{{ row.value }}</el-descriptions-item>
-          </el-descriptions>
-          <div v-else class="notice-section-content">（暂无申请详情）</div>
-        </div>
-        <div class="notice-section" v-if="currentNotice.status !== '已处理'">
-          <div class="notice-section-title">处理意见（可选）</div>
-          <el-input v-model="noticeProcessComment" type="textarea" :rows="2" placeholder="可填写您的处理意见"></el-input>
+    <el-dialog
+      v-model="noticeProcessVisible"
+      title="处理知会"
+      width="1180px"
+      class="custom-dialog detail-dialog-two-col"
+      :modal="false"
+    >
+      <div v-if="currentNotice" class="detail-content detail-two-col">
+        <div class="detail-columns">
+          <div class="detail-col-main">
+            <el-descriptions :column="2" border size="default" class="detail-descriptions">
+              <el-descriptions-item label="申请类型">{{ getApplicationTypeLabel(currentNotice.applicationType) }}</el-descriptions-item>
+              <el-descriptions-item label="原申请编号">#{{ currentNotice.applicationId }}</el-descriptions-item>
+              <el-descriptions-item label="申请人">{{ currentNotice.applicant }}</el-descriptions-item>
+              <el-descriptions-item label="知会人">{{ currentNotice.notifiedBy }}</el-descriptions-item>
+              <el-descriptions-item label="知会时间">{{ formatDate(currentNotice.createdAt, true) }}</el-descriptions-item>
+              <el-descriptions-item label="处理状态">{{ currentNotice.status === '已处理' ? '已处理' : '待处理' }}</el-descriptions-item>
+            </el-descriptions>
+            <div class="notice-section">
+              <div class="notice-section-title">申请具体内容</div>
+              <el-descriptions :column="2" border size="default" class="detail-descriptions" v-if="noticeDetailRows.length">
+                <el-descriptions-item v-for="row in noticeDetailRows" :key="row.label" :label="row.label">{{ row.value }}</el-descriptions-item>
+              </el-descriptions>
+              <div v-else class="notice-section-content">（暂无申请详情）</div>
+            </div>
+          </div>
+          <div class="detail-col-side">
+            <div class="notice-section">
+              <div class="notice-section-title">知会须知</div>
+              <div class="notice-section-content">{{ currentNotice.noticeText || '（知会人未填写须知）' }}</div>
+            </div>
+            <div class="notice-section" v-if="currentNotice.status !== '已处理'">
+              <div class="notice-section-title">处理意见（可选）</div>
+              <el-input v-model="noticeProcessComment" type="textarea" :rows="3" placeholder="可填写您的处理意见"></el-input>
+            </div>
+          </div>
         </div>
       </div>
       <template #footer>
@@ -3355,7 +3377,6 @@ onUnmounted(() => {
   color: rgba(51,51,51,0.7);
   line-height: 1.4;
 }
-.notice-process-body { max-height: calc(100vh - 180px); overflow-y: auto; }
 .notice-section { margin-top: 14px; }
 .notice-section-title { font-size: 13px; font-weight: 600; color: #2E6FB8; margin-bottom: 6px; padding-left: 8px; border-left: 3px solid #2E6FB8; }
 .notice-section-content { font-size: 13px; color: rgba(51,51,51,0.85); line-height: 1.6; padding: 8px 10px; background: rgba(30,90,168,0.05); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
