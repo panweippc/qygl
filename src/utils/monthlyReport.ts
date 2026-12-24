@@ -6,7 +6,7 @@ export interface MonthlyReportSections {
   coordination: string
 }
 
-// 报告类型：monthly=工作月报，midyear=年中总结(7月填)，annual=年终总结(12月填)
+// 报告类型：monthly=工作月报，midyear=年中总结(7月填)，annual=年终总结(12月~次年春节前填)
 export type ReportType = 'monthly' | 'midyear' | 'annual'
 
 export const REPORT_TYPES: { value: ReportType; label: string }[] = [
@@ -143,6 +143,14 @@ export const reportTitle = (type: ReportType, period: string): string => {
   if (t === 'midyear') return `${period}年中总结`
   if (t === 'annual') return `${period}年终总结`
   return `${period}工作月报`
+}
+
+// 年终总结「考核年度」：除夕/春节多在 1~2 月，1~2 月仍属上一年度收尾期，
+// 此时默认填报上一年年终总结；3 月起进入新年度，默认填报当年年终总结。
+// 年份下拉仍提供前后若干年，用户可随时手动改选任意年度。
+export const annualAssessmentYear = (now: Date = new Date()): number => {
+  const month = now.getMonth() + 1
+  return month <= 2 ? now.getFullYear() - 1 : now.getFullYear()
 }
 
 // 年中/年终的年份选项：当前年份前后各 2 年，覆盖补填与提前查看

@@ -190,7 +190,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { getMonthlyReports, addMonthlyReport, updateMonthlyReport, getEmployees } from '../services/api'
 import {
   buildContent, buildPlan, emptySections, sectionsFromReport,
-  REPORT_TYPES, normalizeReportType, sectionDefs, reportTitle, availableYears,
+  REPORT_TYPES, normalizeReportType, sectionDefs, reportTitle, availableYears, annualAssessmentYear,
   type ReportType, type SectionDef
 } from '../utils/monthlyReport'
 
@@ -240,6 +240,8 @@ const loading = ref(false)
 // 报告类型 + 周期选择：默认工作月报+当前月份；年中/年终按年份
 const currentMonth = `${new Date().getFullYear()}年${new Date().getMonth() + 1}月`
 const currentYear = `${new Date().getFullYear()}年`
+// 年终总结默认选中「考核年度」：1~2 月（春节前收尾期）指向上一年，3~12 月指向当年
+const annualDefaultYear = `${annualAssessmentYear()}年`
 const selectedType = ref<ReportType>('monthly')
 const selectedPeriod = ref<string>(currentMonth)
 // 兼容旧代码里对 selectedMonth 的引用（去重/草稿恢复等），统一指向当前周期
@@ -684,10 +686,11 @@ const recoverDraft = () => {
   }
 }
 
-// 切换报告类型：设置合适周期的默认值（工作月报→当前月，年中/年终→当前年）
+// 切换报告类型：设置合适周期的默认值
+// 工作月报→当前月；年中总结→当前年；年终总结→考核年度（1~2 月上一年、3~12 月当年）
 // 周期变化会触发下方 watch 恢复对应草稿，此处不重复调用
 watch(selectedType, (t) => {
-  selectedPeriod.value = t === 'monthly' ? currentMonth : currentYear
+  selectedPeriod.value = t === 'monthly' ? currentMonth : (t === 'annual' ? annualDefaultYear : currentYear)
 })
 // 切换周期时尝试恢复对应草稿
 watch(selectedPeriod, () => {
