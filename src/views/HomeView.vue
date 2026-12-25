@@ -7,6 +7,23 @@
 
       <main class="content">
         <div class="dashboard">
+          <!-- 个人化欢迎横幅：独立一行、纯问候不放数字（计数仍由下方统计卡片展示），不塞进顶部导航条 -->
+          <div class="warm-hero">
+            <div class="warm-hero-main">
+              <span class="warm-hero-ico" v-html="WELCOME_SVG"></span>
+              <div>
+                <h2>{{ homeGreetText }}</h2>
+                <p>{{ homeCareText }}</p>
+              </div>
+            </div>
+            <span class="warm-hero-weather">{{ homeWeatherEmoji }}</span>
+          </div>
+
+          <!-- 待办清零庆祝：仅当所有待办统计为 0 时展示，不显示数字 -->
+          <div v-if="allTodosZero" class="warm-zero">
+            🎉 今日事今日毕！所有待办已清零，给自己点个赞吧～
+          </div>
+
           <!-- 待办概览：按角色分流（员工无「待我审批/已审批」），等宽卡片网格 -->
           <section class="section-block">
             <div class="section-title">
@@ -140,12 +157,22 @@
       </div>
     </el-dialog>
 
+    <!-- 时段温柔提醒：到点弹一条轻量浮层，可关闭，不占固定版面（按当天时段去重，不打扰） -->
+    <transition name="warm-fade">
+      <div v-if="softReminder" class="warm-reminder" role="status">
+        <span class="warm-reminder-ico">{{ softReminder.ico }}</span>
+        <span class="warm-reminder-text">{{ softReminder.text }}</span>
+        <button type="button" class="warm-reminder-close" @click="dismissSoftReminder">×</button>
+      </div>
+    </transition>
+
     <DashboardFooter />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { greetByHour, WELCOME_SVG, softQuote } from '../utils/warmUi'
 import { useRouter, useRoute } from 'vue-router'
 import DashboardHeader from '../components/DashboardHeader.vue'
 import DashboardSidebar from '../components/DashboardSidebar.vue'
@@ -175,6 +202,59 @@ const TIER_LABELS: Record<string, string> = {
   employee: '普通员工'
 }
 const tierLabel = computed(() => TIER_LABELS[roleTier.value] || '普通员工')
+
+// ---------- 情绪价值：个人化欢迎横幅 / 待办清零 / 时段温柔提醒（纯前端，不碰统计） ----------
+const currentUserName = computed(() => {
+  try {
+    const u = JSON.parse(localStorage.getItem('user') || 'null')
+    return (u && (u.name || u.username)) || localStorage.getItem('username') || ''
+  } catch { return localStorage.getItem('username') || '' }
+})
+const homeGreetText = computed(() => {
+  const name = currentUserName.value
+  return name ? `${greetByHour()}，${name}` : greetByHour()
+})
+// 关怀语结合时段（不暗示必须加班），放在横幅下方，与统计卡片无任何数字重叠
+const homeCareText = computed(() => {
+  const h = new Date().getHours()
+  if (h >= 18) return '忙完手头的事，记得早点收工，晚霞和家人在等你～'
+  if (h < 11) return '先把水杯倒满，从容开启今天～'
+  if (h >= 11 && h < 13) return '到饭点啦，好好吃顿饭再继续，别凑合～'
+  return softQuote()
+})
+const homeWeatherEmoji = computed(() => {
+  const h = new Date().getHours()
+  return h >= 18 ? '🌙' : h < 11 ? '☀️' : '🌤️'
+})
+const allTodosZero = computed(() => todoStats.value.every(t => !t.value))
+
+// 时段温柔提醒：11:30 饭点 / 18:00 收工，到点轻弹一次，按当天+时段去重，可关闭
+const softReminder = ref<{ ico: string; text: string } | null>(null)
+const REMINDER_KEY = 'warm_home_reminder'
+function checkSoftReminder() {
+  try {
+    const now = new Date()
+    const h = now.getHours(), m = now.getMinutes()
+    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
+    let shown: Record<string, string> = {}
+    try { shown = JSON.parse(localStorage.getItem(REMINDER_KEY) || '{}') || {} } catch { /* ignore */ }
+    let key = '', ico = '', text = ''
+    if (h === 11 && m >= 30 && m <= 59) {
+      key = day + '_noon'; ico = '🍚'
+      text = '到饭点啦，先放下手头的事，好好吃顿饭再继续～'
+    } else if (h >= 18 && h <= 20) {
+      key = day + '_eve'; ico = '🌆'
+      text = '辛苦了一天，忙完记得早点收工，适当休息～'
+    }
+    if (key && shown[key] !== '1') {
+      shown[key] = '1'
+      localStorage.setItem(REMINDER_KEY, JSON.stringify(shown))
+      softReminder.value = { ico, text }
+      setTimeout(() => { if (softReminder.value) softReminder.value = null }, 12000)
+    }
+  } catch { /* 提醒失败不影响首页 */ }
+}
+function dismissSoftReminder() { softReminder.value = null }
 
 // ---------- 待办概览（对接真实业务审批数据） ----------
 const summary = ref({
@@ -317,12 +397,18 @@ const loadSummary = async () => {
   }
 }
 
+let reminderTimer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   // 校正角色（登录流程可能漏写 role），再加载角色化数据
   await guard.refresh()
   loadContactsData()
   loadSummary()
+  // 时段温柔提醒：进入即查一次，之后每分钟检查（不占版面、按当天时段去重）
+  checkSoftReminder()
+  reminderTimer = setInterval(checkSoftReminder, 60000)
 })
+// 离开首页清理定时器
+onUnmounted(() => { if (reminderTimer) clearInterval(reminderTimer) })
 
 const loadContactsData = async () => {
   try {
@@ -704,4 +790,71 @@ function progressTagType(p: number): 'info' | 'warning' | 'success' {
 .content::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); border-radius: 4px; }
 .content::-webkit-scrollbar-thumb { background: rgba(59, 130, 246, 0.5); border-radius: 4px; }
 .content::-webkit-scrollbar-thumb:hover { background: rgba(59, 130, 246, 0.7); }
+
+/* ===== 情绪价值：个人化欢迎横幅 / 待办清零 / 时段温柔提醒 ===== */
+.warm-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1.15rem 1.5rem;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #0e4b8a, #1668dc);
+  color: #fff;
+  box-shadow: 0 6px 20px rgba(22, 104, 220, .18);
+  margin-bottom: 1rem;
+}
+.warm-hero-main { display: flex; align-items: center; gap: 0.85rem; }
+.warm-hero-ico { display: inline-flex; width: 34px; height: 34px; flex: 0 0 auto; }
+.warm-hero-ico svg { width: 34px; height: 34px; display: block; }
+.warm-hero h2 { font-size: 1.25rem; font-weight: 700; margin: 0; letter-spacing: .5px; }
+.warm-hero p { font-size: 0.85rem; opacity: .92; margin: 0.3rem 0 0; line-height: 1.5; }
+.warm-hero-weather { font-size: 30px; opacity: .92; }
+
+.warm-zero {
+  display: flex;
+  align-items: center;
+  padding: 0.75rem 1.1rem;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #eafaf0, #d6f5e3);
+  color: #1b7a48;
+  font-size: 0.88rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+  border: 1px solid #cdeed9;
+}
+
+.warm-reminder {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 340px;
+  padding: 0.75rem 0.9rem;
+  background: #0b2f59;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 12px;
+  box-shadow: 0 10px 32px rgba(6, 28, 58, .35);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.warm-reminder-ico { font-size: 20px; flex: 0 0 auto; }
+.warm-reminder-text { flex: 1; }
+.warm-reminder-close {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, .75);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.warm-reminder-close:hover { color: #fff; }
+.warm-fade-enter-active, .warm-fade-leave-active { transition: opacity .3s, transform .3s; }
+.warm-fade-enter-from, .warm-fade-leave-to { opacity: 0; transform: translateY(12px); }
 </style>

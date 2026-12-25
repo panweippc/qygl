@@ -495,6 +495,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { WARM_COPY, softenValidation } from '../utils/warmUi'
 import {
   getReimbursements,
   getDistributedRecords,
@@ -881,14 +882,14 @@ const submitReimbursementApplication = async () => {
   reimbursementFormRef.value?.validate(async (valid: boolean) => {
     if (valid) {
       if (reimbursementTotalAmount.value <= 0) {
-        ElMessage.warning('合计金额必须大于0')
+        ElMessage.warning(softenValidation('合计金额必须大于0'))
         return
       }
       const missingNote = reimbursementForm.value.detail.segments.some((seg: any) =>
         (seg.otherFees || []).some((f: any) => f.type === REIMBURSEMENT_OTHER_FEE_TYPE && !(f.note || '').trim())
       )
       if (missingNote) {
-        ElMessage.warning('选择了「其他（请注明）」的费用项必须填写费用说明')
+        ElMessage.warning(softenValidation('选择了「其他（请注明）」的费用项必须填写费用说明'))
         return
       }
       try {
@@ -903,7 +904,7 @@ const submitReimbursementApplication = async () => {
         }
         const response = await addReimbursement(data)
         if (response.success) {
-          ElMessage.success('报销申请已提交')
+          ElMessage.success(WARM_COPY.submit.reimbursement)
           reimbursementDialogVisible.value = false
           await fetchData()
         } else {
@@ -932,27 +933,27 @@ const canResubmitDelete = (row: any) => isWithdrawnOrDraft(row) && (props.isAdmi
 
 const withdrawReimbursementAction = async (row: any) => {
   try {
-    await ElMessageBox.confirm('确定要撤回该报销申请吗？撤回后将变为「已撤回」状态。', '撤回确认', { confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(WARM_COPY.withdrawConfirm('报销申请'), '撤回确认', { confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning' })
     const response = await withdrawReimbursement(row.id)
-    if (response?.success) { ElMessage.success('撤回成功'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
 }
 
 const returnReimbursementAction = async (row: any) => {
   try {
-    const { value } = await ElMessageBox.prompt('请填写退回理由（必填）：', '退回申请', { confirmButtonText: '确定退回', cancelButtonText: '取消', inputType: 'textarea', inputValidator: (val: string) => (val && val.trim() ? true : '退回理由不能为空'), type: 'warning' })
+    const { value } = await ElMessageBox.prompt('写一句退回说明，方便申请人补充～（必填）', '退回申请', { confirmButtonText: '确定退回', cancelButtonText: '取消', inputType: 'textarea', inputValidator: (val: string) => (val && val.trim() ? true : '麻烦写一句退回说明哦～'), type: 'warning' })
     const response = await returnReimbursement(row.id, value.trim())
-    if (response?.success) { ElMessage.success('已退回'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.returnOk); await fetchData() }
     else { ElMessage.error(response?.message || '退回失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel' && error?.action !== 'cancel') { console.error('退回失败:', error); ElMessage.error('退回失败') } }
 }
 
 const deleteReimbursementAction = async (row: any) => {
   try {
-    await ElMessageBox.confirm('确定要删除该报销申请吗？删除后无法恢复。', '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(WARM_COPY.deleteConfirm('报销申请'), '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
     const response = await softDeleteReimbursement(row.id)
-    if (response?.success) { ElMessage.success('删除成功'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.deleteOk); await fetchData() }
     else { ElMessage.error(response?.message || '删除失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('删除失败:', error); ElMessage.error('删除失败') } }
 }

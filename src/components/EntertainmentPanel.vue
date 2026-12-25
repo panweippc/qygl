@@ -266,6 +266,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { WARM_COPY, softenValidation } from '../utils/warmUi'
 import { getEntertainmentExpenses, addEntertainmentExpense, updateEntertainmentExpense, getDistributedRecords, markDistributedRead } from '../services/api'
 import { extractRealName, formatDate, getStatusClass, getStatusText, exportToCSV, exportSingleRow, exportEntertainmentFormHTML, hasApproverActed } from '../utils/oaWorkflowUtils'
 
@@ -511,7 +512,7 @@ const submitEntertainmentApplication = async () => {
         }
         const response = await addEntertainmentExpense(data)
         if (response.success) {
-          ElMessage.success('招待申请已提交')
+          ElMessage.success(WARM_COPY.submit.entertainment)
           entertainmentDialogVisible.value = false
           await fetchData()
         } else {
@@ -538,27 +539,27 @@ const canResubmitDelete = (row: any) => isWithdrawnOrDraft(row) && (props.isAdmi
 
 const withdrawEntertainmentAction = async (row: any) => {
   try {
-    await ElMessageBox.confirm('确定要撤回该招待费申请吗？撤回后将变为「已撤回」状态。', '撤回确认', { confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(WARM_COPY.withdrawConfirm('招待费申请'), '撤回确认', { confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning' })
     const response = await withdrawEntertainment(row.id)
-    if (response?.success) { ElMessage.success('撤回成功'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
 }
 
 const returnEntertainmentAction = async (row: any) => {
   try {
-    const { value } = await ElMessageBox.prompt('请填写退回理由（必填）：', '退回申请', { confirmButtonText: '确定退回', cancelButtonText: '取消', inputType: 'textarea', inputValidator: (val: string) => (val && val.trim() ? true : '退回理由不能为空'), type: 'warning' })
+    const { value } = await ElMessageBox.prompt('写一句退回说明，方便申请人补充～（必填）', '退回申请', { confirmButtonText: '确定退回', cancelButtonText: '取消', inputType: 'textarea', inputValidator: (val: string) => (val && val.trim() ? true : '麻烦写一句退回说明哦～'), type: 'warning' })
     const response = await returnEntertainment(row.id, value.trim())
-    if (response?.success) { ElMessage.success('已退回'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.returnOk); await fetchData() }
     else { ElMessage.error(response?.message || '退回失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel' && error?.action !== 'cancel') { console.error('退回失败:', error); ElMessage.error('退回失败') } }
 }
 
 const deleteEntertainmentAction = async (row: any) => {
   try {
-    await ElMessageBox.confirm('确定要删除该招待费申请吗？删除后无法恢复。', '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
+    await ElMessageBox.confirm(WARM_COPY.deleteConfirm('招待费申请'), '删除确认', { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' })
     const response = await softDeleteEntertainment(row.id)
-    if (response?.success) { ElMessage.success('删除成功'); await fetchData() }
+    if (response?.success) { ElMessage.success(WARM_COPY.deleteOk); await fetchData() }
     else { ElMessage.error(response?.message || '删除失败') }
   } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('删除失败:', error); ElMessage.error('删除失败') } }
 }

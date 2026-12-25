@@ -225,6 +225,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { WARM_COPY, softenValidation } from '../utils/warmUi'
 import { getProjects, getCollaboratedWithMe, ackCollaboration, submitCollaborationOpinion, addProjectCollaborators } from '@/services/api'
 import { getProjectApplication } from '@/services/workflow'
 import { extractRealName } from '@/utils/oaWorkflowUtils'
@@ -517,12 +518,12 @@ const confirmAdd = async () => {
   } else {
     for (const d of addDeptNames.value) list.push({ type: 'dept', id: null, name: d, dept: d, role: addRole.value, collabRole: addCollabRole.value })
   }
-  if (list.length === 0) { ElMessage.warning('请至少选择一个协同对象'); return }
+  if (list.length === 0) { ElMessage.warning(softenValidation('请至少选择一个协同对象')); return }
   addLoading.value = true
   try {
     const res = await addProjectCollaborators(id, list)
     if (res.success) {
-      ElMessage.success('已追加协同对象，已通知相关人员')
+      ElMessage.success(WARM_COPY.submit.collaboration)
       addDialogVisible.value = false
       await loadData()
       // 重新展开以展示新增对象

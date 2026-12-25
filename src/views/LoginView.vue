@@ -1,5 +1,5 @@
 <template>
-  <div class="login-container">
+  <div class="login-container" :style="containerStyle">
     <!-- 科技背景：静态网格（极缓慢漂移） + 流光线条 + 缓慢浮动粒子 -->
     <div class="tech-bg">
       <div class="bg-grid"></div>
@@ -16,18 +16,59 @@
       </div>
     </div>
 
-    <!-- 左侧信息面板（方案A：深蓝品牌侧栏） -->
+    <!-- 左侧信息面板（方案A：深蓝品牌侧栏 + 今日生活面板） -->
     <div class="login-info-panel">
       <div class="info-content">
-        <!-- 问候 + 天气（免登录，公开渲染） -->
-        <div class="login-greeting">
+        <!-- 季节飘落粒子 + 换肤角标（随四季主题整体联动） -->
+        <div class="season-particles" aria-hidden="true">
+          <span
+            v-for="(p, i) in seasonParticles"
+            :key="'sp' + i"
+            class="season-p"
+            :style="p.style"
+          >{{ p.char }}</span>
+        </div>
+        <div class="season-ribbon" :style="{ background: activeSkin.accent }">{{ activeSkin.ribbon }}</div>
+
+        <!-- 今日生活面板：时段问候 + 日期天气 + 松弛一句 + 关怀 + 倒数 + 今日宜/忌/幸运色/打卡 -->
+        <div class="login-greeting greet-panel" :style="greetPanelStyle">
+          <div class="greet-watermark" v-html="activeArt" @click="onWatermarkClick" title="点我有句悄悄话"></div>
           <div class="greet-main">
             <p class="greet-text">{{ greetText }}</p>
             <p class="greet-date">{{ todayText }}<span v-if="weather" class="greet-weather"> · {{ weather.text }} {{ weather.temp }}°C</span></p>
-            <p v-if="dayTips" class="greet-festival">{{ dayTips }}</p>
             <p v-if="dailyQuote" class="greet-quote">{{ dailyQuote }}</p>
           </div>
           <div v-if="weather" class="greet-icon" v-html="weatherIcon(weather.code)"></div>
+          <div class="panel-chips">
+            <span class="g-chip" :style="{ borderColor: activeSkin.accent + '66' }">{{ weatherCareText }}</span>
+            <span v-if="dayTips" class="g-chip g-chip-accent" :style="{ color: activeSkin.accent, borderColor: activeSkin.accent + '66' }">{{ dayTips }}</span>
+            <span v-if="weekdayCareText" class="g-chip">{{ weekdayCareText }}</span>
+          </div>
+          <div class="panel-grid">
+            <div class="pbox"><span class="pk" :style="{ color: activeSkin.accent }">今日宜</span><span class="pv">{{ todayYiText }}</span></div>
+            <div class="pbox"><span class="pk" :style="{ color: activeSkin.accent }">今日忌</span><span class="pv">{{ todayJiText }}</span></div>
+            <div class="pbox pbox-lucky"><span class="pk" :style="{ color: activeSkin.accent }">今日幸运色</span><span class="pv"><i class="lucky-dot" :style="{ background: luckyColorInfo.hex }"></i>{{ luckyColorInfo.name }} · {{ luckyColorInfo.wish }}</span></div>
+            <div class="pbox"><span class="pk" :style="{ color: activeSkin.accent }">本月打卡</span><span class="pv">第 {{ monthCheckinCount }} 次准时上线，节奏很稳 ✨</span></div>
+          </div>
+          <div class="panel-actions">
+            <button type="button" class="panel-mini-btn" :style="{ borderColor: activeSkin.accent + '80', color: activeSkin.accent }" @click="onDrawFortune">🎋 抽一支今日幸运签</button>
+            <span v-if="whisperText" class="whisper-tip">{{ whisperText }}</span>
+            <div v-if="fortune" class="fortune-card" :style="{ borderColor: activeSkin.accent + '88' }">
+              <span class="fortune-rank" :style="{ background: activeSkin.accent }">{{ fortune.rank }}</span>
+              <span>{{ fortune.text }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 四季主题切换 + 一键还原（自动按季节套用，手动覆盖，随时还原） -->
+        <div class="skin-bar">
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'default' }" @click="setSkin('default')">默认</button>
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'spring' }" @click="setSkin('spring')">🌸 春</button>
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'summer' }" @click="setSkin('summer')">🌿 夏</button>
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'autumn' }" @click="setSkin('autumn')">🍁 秋</button>
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'winter' }" @click="setSkin('winter')">❄️ 冬</button>
+          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'newyear' }" @click="setSkin('newyear')">🏮 春节</button>
+          <button type="button" class="skin-btn skin-reset" @click="resetSkin">↩ 一键还原</button>
         </div>
 
         <!-- 动态公告 / 更新日志（Tab 切换，同一面板；版本号自动读取） -->
@@ -283,9 +324,14 @@
           <span class="status-dot"></span>
           <span class="status-text">{{ appStatus.text }}<template v-if="appStatus.version"> · {{ appStatus.version }}</template></span>
         </div>
+        <!-- 输入用户名即显现专属欢迎（手绘暖阳图标，按人差异化） -->
+        <div v-if="welcomeLineText" class="welcome-live">
+          <span class="welcome-ico" v-html="WELCOME_SVG"></span>
+          <span>{{ welcomeLineText }}</span>
+        </div>
       </div>
 
-      <el-form :model="loginForm" :rules="loginRules" ref="loginFormRef" class="login-form">
+      <el-form :model="loginForm" :rules="loginRules" ref="loginFormRef" class="login-form" autocomplete="off">
         <el-form-item prop="username">
           <label class="field-label">请输入用户名</label>
           <el-input
@@ -297,6 +343,8 @@
             @blur="activeInput = ''"
             @keyup.enter="handleEnter"
             :validate-event="false"
+            autocomplete="off"
+            name="qygl_username"
           />
         </el-form-item>
 
@@ -316,6 +364,8 @@
             @keyup.enter="handleEnter"
             show-password
             :validate-event="false"
+            autocomplete="new-password"
+            name="qygl_password"
           />
         </el-form-item>
 
@@ -331,6 +381,8 @@
               @blur="activeInput = ''"
               @keyup.enter="handleEnter"
               :validate-event="false"
+              autocomplete="off"
+              name="qygl_captcha"
             />
             <div class="captcha-box">
               <img
@@ -382,6 +434,11 @@ import { reinitSocket } from '../services/socket'
 import { startIdleDetector } from '../utils/idle-detector'
 import { useNotificationStore } from '../stores/notifications'
 import { getLunarFestivals } from '../utils/lunarFestival'
+import {
+  greetByHour, softQuote, todayYi, todayJi, luckyColor, monthCheckin,
+  weekdayCare, weatherCare, randomWhisper, drawFortune, welcomeLine,
+  WELCOME_SVG, TOAST_CHECK_SVG, SKINS, SEASON_ART, autoSkinKey, softenValidation
+} from '../utils/warmUi'
 import AnnouncementPublicReads from '../components/AnnouncementPublicReads.vue'
 import ChangelogHistoryDialog from '../components/ChangelogHistoryDialog.vue'
 
@@ -450,14 +507,80 @@ const festivalTip = computed(() => {
   }
   return ''
 })
-// 时段问候语
-const greetText = computed(() => {
-  const h = new Date().getHours()
-  if (h < 11) return '上午好'
-  if (h < 13) return '中午好'
-  if (h < 18) return '下午好'
-  return '晚上好'
+// 时段问候语（动态，不固定「下午好」）
+const greetText = computed(() => greetByHour())
+
+// ===== 今日生活面板（纯前端，零统计、零后端）=====
+const todayYiText = todayYi()
+const todayJiText = todayJi()
+const luckyColorInfo = luckyColor()
+const monthCheckinCount = monthCheckin()
+const weekdayCareText = weekdayCare()
+const weatherCareText = computed(() => weatherCare(weather.value))
+const whisperText = ref('')
+const fortune = ref<{ rank: string; text: string } | null>(null)
+const welcomeLineText = computed(() => welcomeLine(loginForm.username))
+function onWatermarkClick() { whisperText.value = randomWhisper() }
+function onDrawFortune() {
+  fortune.value = drawFortune()
+  whisperText.value = ''
+}
+
+// ===== 四季换肤（自动按季节套用，手动覆盖，随时一键还原）=====
+const SKIN_KEY = 'warm_login_skin'
+const skinKey = ref<string>(localStorage.getItem(SKIN_KEY) || autoSkinKey())
+const activeSkin = computed(() => SKINS[skinKey.value] || SKINS.default)
+const activeArt = computed(() => SEASON_ART[skinKey.value] || SEASON_ART.default)
+// 背景渐变随皮肤切换（默认深蓝科技，四季色系大幅联动）
+const greetPanelStyle = computed(() => ({
+  borderColor: activeSkin.value.accent + '55',
+}))
+const containerStyle = computed(() => ({
+  '--skin-a': activeSkin.value.a,
+  '--skin-b': activeSkin.value.b,
+  '--skin-c': activeSkin.value.c,
+  '--skin-glow': activeSkin.value.glow,
+  '--skin-btn': activeSkin.value.btn,
+}))
+// 季节飘落粒子（花瓣/光泡/落叶/雪花/灯笼）
+const seasonParticles = computed(() => {
+  const s = activeSkin.value
+  if (s.particle === 'none') return []
+  return Array.from({ length: 22 }, (_, i) => {
+    const seed = (n: number) => {
+      const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453
+      return v - Math.floor(v)
+    }
+    const size = 8 + Math.round(seed(1) * 11)
+    const style: Record<string, string> = {
+      left: (seed(2) * 100).toFixed(1) + '%',
+      animationDuration: (7 + seed(3) * 9).toFixed(1) + 's',
+      animationDelay: (-seed(4) * 16).toFixed(1) + 's',
+    }
+    let char = ''
+    if (s.particle === 'lantern') {
+      style.fontSize = (size + 8) + 'px'
+      char = '🏮'
+    } else {
+      style.width = size + 'px'
+      style.height = (s.particle === 'petal' || s.particle === 'leaf' ? size * 0.72 : size) + 'px'
+      style.background = s.pcolor
+      style.borderRadius = s.particle === 'petal' ? '70% 20% 70% 20%'
+        : s.particle === 'leaf' ? '0 70% 0 70%' : '50%'
+      if (s.particle === 'bubble') style.border = '1px solid ' + s.pcolor
+    }
+    return { style, char }
+  })
 })
+function setSkin(k: string) {
+  skinKey.value = SKINS[k] ? k : 'default'
+  localStorage.setItem(SKIN_KEY, skinKey.value)
+}
+function resetSkin() {
+  skinKey.value = autoSkinKey()
+  localStorage.removeItem(SKIN_KEY)
+}
+
 
 // ===== 每日鼓励语：内置寄语数组，按当天序号确定（全员当天一致），零外链 =====
 const DAILY_QUOTES = [
@@ -953,13 +1076,13 @@ const generateCaptcha = async () => {
 // 校验时机：输入过程不触发（validate-event=false），仅在点击登录时统一校验
 const loginRules = {
   username: [
-    { required: true, message: '请输入用户名', trigger: 'blur' }
+    { required: true, message: softenValidation('请输入用户名'), trigger: 'blur' }
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' }
+    { required: true, message: softenValidation('请输入密码'), trigger: 'blur' }
   ],
   captcha: [
-    { required: true, message: '请输入验证码', trigger: 'blur' }
+    { required: true, message: softenValidation('请输入验证码'), trigger: 'blur' }
   ]
 }
 
@@ -1025,6 +1148,17 @@ const handleLogin = async () => {
       reinitSocket()
       // E8: 启用会话空闲超时检测
       startIdleDetector()
+
+      // 登录成功个性化问候：渐变对勾徽章 + 时段动态 + 用户名（转义防注入）
+      const safeName = String(user.name || user.username || '').replace(/[&<>"']/g, ch => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch
+      ))
+      ElMessage({
+        type: 'success',
+        dangerouslyUseHTMLString: true,
+        message: `<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:22px;height:22px;display:inline-flex">${TOAST_CHECK_SVG}</span><span>${greetByHour()}，${safeName}，今天也辛苦啦</span></span>`,
+        duration: 3200
+      })
 
       router.push('/');
     } else {

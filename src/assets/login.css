@@ -1889,3 +1889,242 @@
 }
 .sys-status::before { display: none; }
 .status-dot { width: 7px; height: 7px; }
+
+/* ============ 情绪价值 / 去班味：今日生活面板 + 四季换肤 + 欢迎语 ============ */
+.login-container {
+  --skin-a: #0b3a6b;
+  --skin-b: #0e4b8a;
+  --skin-c: #0a2f59;
+  --skin-glow: rgba(80, 170, 255, .35);
+  --skin-btn: #1668dc;
+  background-image:
+    radial-gradient(1100px 620px at 78% 18%, var(--skin-glow), transparent 60%),
+    radial-gradient(900px 560px at 12% 88%, rgba(8, 32, 70, .45), transparent 65%),
+    linear-gradient(118deg, var(--skin-a) 0%, var(--skin-b) 42%, var(--skin-c) 100%);
+  transition: background .7s ease;
+}
+
+/* 季节飘落粒子层（覆盖左侧信息面板，pointer-events:none 不挡点击） */
+.season-particles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.season-p {
+  position: absolute;
+  top: -28px;
+  opacity: .82;
+  animation: warmFall linear infinite;
+}
+@keyframes warmFall {
+  0%   { transform: translateY(-28px) translateX(0) rotate(0deg); opacity: 0; }
+  10%  { opacity: .9; }
+  90%  { opacity: .9; }
+  100% { transform: translateY(100vh) translateX(60px) rotate(360deg); opacity: 0; }
+}
+
+/* 季节角标 */
+.season-ribbon {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  color: #0b2f59;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding: 5px 16px;
+  border-bottom-right-radius: 12px;
+  transition: background .7s;
+}
+
+/* 今日生活面板：在问候卡基础上扩展，右下角应季动植物水印 */
+.login-greeting.greet-panel {
+  position: relative;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 1.15rem 1.35rem 1.15rem;
+  min-height: 0;
+  transition: border-color .7s, background .7s;
+}
+.greet-watermark {
+  position: absolute;
+  right: -6px;
+  bottom: -18px;
+  width: 150px;
+  height: 150px;
+  opacity: .18;
+  cursor: pointer;
+  user-select: none;
+  transition: transform .3s, opacity .7s;
+  z-index: 0;
+}
+.greet-watermark:hover { transform: scale(1.08) rotate(6deg); opacity: .3; }
+.greet-watermark svg { width: 100%; height: 100%; display: block; }
+.greet-panel .greet-main,
+.greet-panel .greet-icon { position: relative; z-index: 1; }
+.greet-panel .greet-icon { position: absolute; right: 1.1rem; top: 1rem; }
+.greet-panel .greet-quote {
+  margin: 0.55rem 0 0;
+  font-size: 0.92rem;
+  color: rgba(255, 255, 255, .92);
+  border-left: 3px solid var(--skin-a);
+  border-left-color: rgba(255, 255, 255, .55);
+  padding-left: 0.7rem;
+  line-height: 1.6;
+}
+
+/* 面板信息芯片（天气关怀 / 倒数或周几关怀） */
+.panel-chips {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  position: relative;
+  z-index: 1;
+}
+.g-chip {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, .95);
+  background: rgba(255, 255, 255, .12);
+  border: 1px solid rgba(255, 255, 255, .28);
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+.g-chip-accent { font-weight: 600; }
+
+/* 2×2 信息格：今日宜 / 今日忌 / 幸运色 / 本月打卡 */
+.panel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+  width: 100%;
+  position: relative;
+  z-index: 1;
+}
+.pbox {
+  background: rgba(255, 255, 255, .11);
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 10px;
+  padding: 0.5rem 0.7rem;
+  transition: background .7s;
+}
+.pbox .pk {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: .5px;
+  margin-bottom: 0.2rem;
+}
+.pbox .pv {
+  display: block;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, .95);
+  line-height: 1.45;
+}
+.lucky-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .55);
+}
+
+/* 抽签 / 悄悄话互动区 */
+.panel-actions {
+  margin-top: 0.75rem;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+.panel-mini-btn {
+  border: 1px solid rgba(255, 255, 255, .45);
+  background: rgba(255, 255, 255, .1);
+  border-radius: 999px;
+  padding: 0.32rem 0.85rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: background .2s, transform .2s;
+}
+.panel-mini-btn:hover { background: rgba(255, 255, 255, .22); transform: translateY(-1px); }
+.whisper-tip {
+  display: inline-block;
+  margin-left: 0.6rem;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, .92);
+}
+.fortune-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  padding: 0.45rem 0.7rem;
+  background: rgba(255, 255, 255, .14);
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: #fff;
+  line-height: 1.5;
+}
+.fortune-rank {
+  flex-shrink: 0;
+  color: #0b2f59;
+  font-weight: 700;
+  font-size: 0.72rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+}
+
+/* 四季主题切换条 */
+.skin-bar {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  position: relative;
+  z-index: 2;
+}
+.skin-btn {
+  border: 1px solid rgba(255, 255, 255, .28);
+  background: rgba(255, 255, 255, .1);
+  color: #fff;
+  font-size: 0.75rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .2s, transform .2s;
+}
+.skin-btn:hover { background: rgba(255, 255, 255, .22); transform: translateY(-1px); }
+.skin-btn.cur { background: rgba(255, 255, 255, .32); font-weight: 700; }
+.skin-btn.skin-reset { background: #ffd166; color: #0b2f59; border-color: #ffd166; font-weight: 700; }
+
+/* 登录卡：按人差异化欢迎语 */
+.welcome-live {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 0 0 0.9rem;
+  padding: 0.45rem 0.75rem;
+  background: #eef5ff;
+  border: 1px solid #d5e6fb;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  color: #1E5AA8;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.welcome-ico { display: inline-flex; width: 22px; height: 22px; flex-shrink: 0; }
+.welcome-ico svg { width: 22px; height: 22px; display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .season-p { animation: none !important; }
+}
