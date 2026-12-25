@@ -19,7 +19,7 @@
     <!-- 左侧信息面板（方案A：深蓝品牌侧栏 + 今日生活面板） -->
     <div class="login-info-panel">
       <div class="info-content">
-        <!-- 季节飘落粒子 + 换肤角标（随四季主题整体联动） -->
+        <!-- 季节飘落粒子（随四季主题自动联动） -->
         <div class="season-particles" aria-hidden="true">
           <span
             v-for="(p, i) in seasonParticles"
@@ -28,21 +28,24 @@
             :style="p.style"
           >{{ p.char }}</span>
         </div>
-        <div class="season-ribbon" :style="{ background: activeSkin.accent }">{{ activeSkin.ribbon }}</div>
 
         <!-- 今日生活面板：时段问候 + 日期天气 + 松弛一句 + 关怀 + 倒数 + 今日宜/忌/幸运色/打卡 -->
         <div class="login-greeting greet-panel" :style="greetPanelStyle">
-          <div class="greet-watermark" v-html="activeArt" @click="onWatermarkClick" title="点我有句悄悄话"></div>
-          <div class="greet-main">
-            <p class="greet-text">{{ greetText }}</p>
-            <p class="greet-date">{{ todayText }}<span v-if="weather" class="greet-weather"> · {{ weather.text }} {{ weather.temp }}°C</span></p>
-            <p v-if="dailyQuote" class="greet-quote">{{ dailyQuote }}</p>
+          <div v-if="activeArt" class="greet-watermark" v-html="activeArt" @click="onWatermarkClick" title="点我有句悄悄话"></div>
+          <!-- 右上角：季节角标 + 一键还原 + 抽幸运签（按时间自动换季，一键还原回默认深蓝科技） -->
+          <div class="greet-topbar">
+            <span class="season-ribbon-inline" :style="{ background: activeSkin.accent }" title="按时间自动切换季节主题">{{ activeSkin.ribbon }}</span>
+            <button type="button" class="topbar-btn" @click="resetSkin">↩ 一键还原</button>
+            <button type="button" class="topbar-btn topbar-btn-accent" :style="{ borderColor: activeSkin.accent + '88', color: activeSkin.accent }" @click="onDrawFortune">🎋 抽幸运签</button>
           </div>
-          <div v-if="weather" class="greet-icon" v-html="weatherIcon(weather.code)"></div>
+          <div class="greet-main">
+            <p class="greet-text">{{ greetText }}<span v-if="weather" class="greet-icon-inline" v-html="weatherIcon(weather.code)"></span></p>
+            <p class="greet-date">{{ todayText }}<span v-if="weather" class="greet-weather"> · {{ weather.text }} {{ weather.temp }}°C</span></p>
+            <p v-if="dailyQuote" class="greet-quote">{{ dailyQuote }}<span v-if="weekdayCareText" class="quote-inline-care">{{ weekdayCareText }}</span></p>
+          </div>
           <div class="panel-chips">
             <span class="g-chip" :style="{ borderColor: activeSkin.accent + '66' }">{{ weatherCareText }}</span>
             <span v-if="dayTips" class="g-chip g-chip-accent" :style="{ color: activeSkin.accent, borderColor: activeSkin.accent + '66' }">{{ dayTips }}</span>
-            <span v-if="weekdayCareText" class="g-chip">{{ weekdayCareText }}</span>
           </div>
           <div class="panel-grid">
             <div class="pbox"><span class="pk" :style="{ color: activeSkin.accent }">今日宜</span><span class="pv">{{ todayYiText }}</span></div>
@@ -51,24 +54,12 @@
             <div class="pbox"><span class="pk" :style="{ color: activeSkin.accent }">本月打卡</span><span class="pv">第 {{ monthCheckinCount }} 次准时上线，节奏很稳 ✨</span></div>
           </div>
           <div class="panel-actions">
-            <button type="button" class="panel-mini-btn" :style="{ borderColor: activeSkin.accent + '80', color: activeSkin.accent }" @click="onDrawFortune">🎋 抽一支今日幸运签</button>
             <span v-if="whisperText" class="whisper-tip">{{ whisperText }}</span>
             <div v-if="fortune" class="fortune-card" :style="{ borderColor: activeSkin.accent + '88' }">
               <span class="fortune-rank" :style="{ background: activeSkin.accent }">{{ fortune.rank }}</span>
               <span>{{ fortune.text }}</span>
             </div>
           </div>
-        </div>
-
-        <!-- 四季主题切换 + 一键还原（自动按季节套用，手动覆盖，随时还原） -->
-        <div class="skin-bar">
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'default' }" @click="setSkin('default')">默认</button>
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'spring' }" @click="setSkin('spring')">🌸 春</button>
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'summer' }" @click="setSkin('summer')">🌿 夏</button>
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'autumn' }" @click="setSkin('autumn')">🍁 秋</button>
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'winter' }" @click="setSkin('winter')">❄️ 冬</button>
-          <button type="button" class="skin-btn" :class="{ cur: skinKey === 'newyear' }" @click="setSkin('newyear')">🏮 春节</button>
-          <button type="button" class="skin-btn skin-reset" @click="resetSkin">↩ 一键还原</button>
         </div>
 
         <!-- 动态公告 / 更新日志（Tab 切换，同一面板；版本号自动读取） -->
@@ -520,17 +511,19 @@ const weatherCareText = computed(() => weatherCare(weather.value))
 const whisperText = ref('')
 const fortune = ref<{ rank: string; text: string } | null>(null)
 const welcomeLineText = computed(() => welcomeLine(loginForm.username))
-function onWatermarkClick() { whisperText.value = randomWhisper() }
+function onWatermarkClick() { if (activeArt.value) whisperText.value = randomWhisper() }
 function onDrawFortune() {
   fortune.value = drawFortune()
   whisperText.value = ''
 }
 
-// ===== 四季换肤（自动按季节套用，手动覆盖，随时一键还原）=====
+// ===== 四季换肤（按时间自动套用，一键还原回默认深蓝科技，无手动选季）=====
 const SKIN_KEY = 'warm_login_skin'
-const skinKey = ref<string>(localStorage.getItem(SKIN_KEY) || autoSkinKey())
+// 默认按时间自动换季；仅当用户点过「一键还原」固定为默认深蓝科技时才记住，忽略旧版残留的手动选季值
+const skinKey = ref<string>(localStorage.getItem(SKIN_KEY) === 'default' ? 'default' : autoSkinKey())
 const activeSkin = computed(() => SKINS[skinKey.value] || SKINS.default)
-const activeArt = computed(() => SEASON_ART[skinKey.value] || SEASON_ART.default)
+// 冬季不渲染雪人水印（用户反馈太丑）；其余季节正常显示
+const activeArt = computed(() => skinKey.value === 'winter' ? '' : (SEASON_ART[skinKey.value] || SEASON_ART.default))
 // 背景渐变随皮肤切换（默认深蓝科技，四季色系大幅联动）
 const greetPanelStyle = computed(() => ({
   borderColor: activeSkin.value.accent + '55',
@@ -572,13 +565,10 @@ const seasonParticles = computed(() => {
     return { style, char }
   })
 })
-function setSkin(k: string) {
-  skinKey.value = SKINS[k] ? k : 'default'
-  localStorage.setItem(SKIN_KEY, skinKey.value)
-}
+// 一键还原：回到「默认 · 深蓝科技」（非回到当前季节），并记住该选择
 function resetSkin() {
-  skinKey.value = autoSkinKey()
-  localStorage.removeItem(SKIN_KEY)
+  skinKey.value = 'default'
+  localStorage.setItem(SKIN_KEY, 'default')
 }
 
 

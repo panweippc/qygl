@@ -2128,3 +2128,57 @@
 @media (prefers-reduced-motion: reduce) {
   .season-p { animation: none !important; }
 }
+
+/* ===== 顶部集中布局（第四版）：右上角三枚 + 天气图标跟问候 + 周末提醒跟引言 + 拉宽对齐 ===== */
+.info-content { max-width: 780px; }
+.login-info-panel { padding: 1.5rem 2.4rem; }
+.announce-board { padding: 1.2rem 1.35rem 1rem; }
+
+/* 右上角：季节角标 + 一键还原 + 抽幸运签 */
+.greet-topbar {
+  position: absolute;
+  right: 0.9rem;
+  top: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  z-index: 2;
+}
+.season-ribbon-inline {
+  color: #0b2f59;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: .4px;
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: background .7s;
+}
+.topbar-btn {
+  border: 1px solid rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .14);
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .2s, transform .2s;
+}
+.topbar-btn:hover { background: rgba(255, 255, 255, .26); transform: translateY(-1px); }
+.topbar-btn-accent { background: rgba(255, 255, 255, .08); }
+
+/* 天气图标跟在时段问候后 */
+.greet-panel .greet-text { display: flex; align-items: center; gap: 0.35rem; }
+.greet-icon-inline { display: inline-flex; align-items: center; }
+.greet-icon-inline svg { width: 22px; height: 22px; display: block; }
+
+/* 周末提醒跟在引言后 */
+.greet-panel .greet-quote { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.quote-inline-care { font-size: 0.82rem; color: #7dd3fc; font-weight: 600; }
+
+/* 面板互动区：底部只剩抽签结果与悄悄话，贴近内容 */
+.panel-actions { margin-top: 0.55rem; }
+
+/* 旧季节角标与换肤条已移除 */
+.season-ribbon, .skin-bar { display: none !important; }
