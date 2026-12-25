@@ -351,11 +351,18 @@ const buildReimbursementDetailFields = (item: any): Record<string, string> => {
     const raw = item.detail
     const d = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : {}
     if (d.projectName) extra['项目名称'] = d.projectName
-    const segs = Array.isArray(d.segments) && d.segments.length > 0
+    const rawSegs = Array.isArray(d.segments) && d.segments.length > 0
       ? d.segments
       : (d.departureDate || d.departureTime
         ? [{ departureDate: d.departureTime || d.departureDate, departureLocation: d.departureLocation, arrivalDate: d.arrivalTime || d.arrivalDate, arrivalLocation: d.arrivalLocation, days: d.allowanceDays }]
         : [])
+    // 过滤掉非差旅费提交时残留的空行程段，避免详情出现「第1段： → 」空行
+    const segs = rawSegs.filter((s: any) =>
+      s.departureDate || s.departureLocation || s.arrivalLocation || s.transport ||
+      (Number(s.transportAmount) || 0) || (Number(s.allowanceAmount) || 0) ||
+      (Number(s.lodgingAmount) || 0) || (Number(s.localTransportAmount) || 0) ||
+      (Array.isArray(s.otherFees) && s.otherFees.length > 0)
+    )
     if (segs.length > 0) {
       const lines = segs.map((s: any, i: number) => {
         const base = `第${i + 1}段：${s.departureDate || s.departureTime || ''} ${s.departureLocation || ''} → ${s.arrivalDate || s.arrivalTime || ''} ${s.arrivalLocation || ''}${s.days ? `（${s.days}天）` : ''}`

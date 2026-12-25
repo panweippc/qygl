@@ -308,6 +308,7 @@
             <el-form-item label="报销事由" prop="reason">
               <el-input v-model="reimbursementForm.reason" type="textarea" :rows="4" placeholder="请输入报销事由" maxlength="500" show-word-limit></el-input>
             </el-form-item>
+            <template v-if="isTravelReimbursement">
             <el-divider content-position="left">出差明细（差旅费填写）</el-divider>
             <el-row :gutter="24">
               <el-col :span="12">
@@ -462,6 +463,7 @@
             <el-form-item>
               <el-button type="primary" plain @click="reimbursementForm.detail.segments.push(createReimbursementSegment())">＋ 添加行程</el-button>
             </el-form-item>
+            </template>
             <el-divider content-position="left">资金信息</el-divider>
             <el-row :gutter="24">
               <el-col :span="12">
@@ -475,8 +477,11 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <el-form-item label="合计金额">
+            <el-form-item v-if="isTravelReimbursement" label="合计金额">
               <el-input :model-value="reimbursementTotalAmountText" readonly><template #prefix>¥</template><template #append>自动计算</template></el-input>
+            </el-form-item>
+            <el-form-item v-else label="报销金额" prop="directAmount">
+              <el-input v-model.number="reimbursementForm.detail.directAmount" type="number" placeholder="请输入本次报销金额" :min="0"><template #prefix>¥</template></el-input>
             </el-form-item>
           </el-form>
         </div>
@@ -573,6 +578,9 @@ const createReimbursementSegment = () => ({
 const addPanelOtherFee = (seg: any) => { seg.otherFees.push({ type: '', amount: 0, note: '' }) }
 const removePanelOtherFee = (seg: any, idx: number) => { seg.otherFees.splice(idx, 1) }
 
+// 差旅费才需要填写出差明细与行程安排，其余类型直接填写报销金额
+const isTravelReimbursement = computed(() => reimbursementForm.value.reimburseType === '差旅费')
+
 const reimbursementForm = ref({
   reimburseType: '',
   reimburseDate: '',
@@ -583,7 +591,8 @@ const reimbursementForm = ref({
     peopleCount: 1,
     segments: [createReimbursementSegment()],
     preBorrowedAmount: 0,
-    refundAmount: 0
+    refundAmount: 0,
+    directAmount: 0
   }
 })
 
@@ -615,6 +624,9 @@ const disabledReimbursementEndDate = (time: Date, segment: any) => {
 }
 
 const reimbursementTotalAmount = computed(() => {
+  if (!isTravelReimbursement.value) {
+    return Math.round((Number(reimbursementForm.value.detail.directAmount) || 0) * 100) / 100
+  }
   const sum = reimbursementForm.value.detail.segments.reduce((acc: number, seg: any) => {
     return acc
       + (Number(seg.transportAmount) || 0)
@@ -631,7 +643,16 @@ const reimbursementTotalAmountText = computed(() => reimbursementTotalAmount.val
 const reimbursementRules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
-  reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }]
+  reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
+  directAmount: [
+    {
+      validator: (_rule: any, value: any, cb: any) => {
+        if (!isTravelReimbursement.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
+        else cb()
+      },
+      trigger: 'blur'
+    }
+  ]
 }
 
 const reimbursementFormRef = ref()
@@ -882,10 +903,10 @@ const submitReimbursementApplication = async () => {
   reimbursementFormRef.value?.validate(async (valid: boolean) => {
     if (valid) {
       if (reimbursementTotalAmount.value <= 0) {
-        ElMessage.warning(softenValidation('合计金额必须大于0'))
+        ElMessage.warning(softenValidation(isTravelReimbursement.value ? '合计金额必须大于0' : '请输入报销金额'))
         return
       }
-      const missingNote = reimbursementForm.value.detail.segments.some((seg: any) =>
+      const missingNote = isTravelReimbursement.value && reimbursementForm.value.detail.segments.some((seg: any) =>
         (seg.otherFees || []).some((f: any) => f.type === REIMBURSEMENT_OTHER_FEE_TYPE && !(f.note || '').trim())
       )
       if (missingNote) {

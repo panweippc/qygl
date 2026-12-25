@@ -56,6 +56,7 @@
               <el-input v-model="form.reason" type="textarea" :rows="4" placeholder="请输入报销事由" maxlength="500" show-word-limit />
             </el-form-item>
 
+            <template v-if="isTravelType">
             <el-divider content-position="left">出差明细（差旅费必填）</el-divider>
 
             <el-row :gutter="20">
@@ -254,6 +255,7 @@
                 ＋ 添加行程
               </el-button>
             </el-form-item>
+            </template>
 
             <el-divider content-position="left">资金信息</el-divider>
 
@@ -274,10 +276,15 @@
               </el-col>
             </el-row>
 
-            <el-form-item label="合计金额">
+            <el-form-item v-if="isTravelType" label="合计金额">
               <el-input :model-value="totalAmountText" readonly>
                 <template #prefix>¥</template>
                 <template #append>自动计算</template>
+              </el-input>
+            </el-form-item>
+            <el-form-item v-else label="报销金额" prop="directAmount">
+              <el-input v-model.number="form.detail.directAmount" type="number" placeholder="请输入本次报销金额" :min="0">
+                <template #prefix>¥</template>
               </el-input>
             </el-form-item>
 
@@ -449,6 +456,9 @@ const normalizeOtherFees = (seg: any) => {
 const addOtherFee = (seg: any) => { seg.otherFees.push(createOtherFee()) }
 const removeOtherFee = (seg: any, idx: number) => { seg.otherFees.splice(idx, 1) }
 
+// 差旅费才需要填写出差明细与行程安排，其余类型直接填写报销金额
+const isTravelType = computed(() => form.reimburseType === '差旅费')
+
 const form = reactive({
   reimburseType: '',
   reimburseDate: '',
@@ -461,12 +471,22 @@ const form = reactive({
     peopleCount: 1,
     segments: [createSegment()],
     preBorrowedAmount: 0,
-    refundAmount: 0
+    refundAmount: 0,
+    directAmount: 0
   }
 })
 
 const rules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
+  directAmount: [
+    {
+      validator: (_rule: any, value: any, cb: any) => {
+        if (!isTravelType.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
+        else cb()
+      },
+      trigger: 'blur'
+    }
+  ],
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
   reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
@@ -517,6 +537,9 @@ const removeSegment = (index: number) => {
 }
 
 const totalAmount = computed(() => {
+  if (!isTravelType.value) {
+    return Math.round((Number(form.detail.directAmount) || 0) * 100) / 100
+  }
   const sum = form.detail.segments.reduce((acc, seg) => {
     return acc
       + (Number(seg.transportAmount) || 0)
@@ -584,6 +607,10 @@ const loadForEdit = async () => {
             ;(form as any).detail = detailObj
           }
         } catch {}
+        // 非差旅费：把原合计金额回填到「报销金额」，避免重提时变成 0
+        if (!isTravelType.value) {
+          form.detail.directAmount = Number(rec.amount) || 0
+        }
         // 附件回填（含费用分类），仅用于展示分类，重新提交仍以新上传为准
         try {
           const rawAtt: any = rec.attachments
@@ -611,10 +638,10 @@ const submitForm = async () => {
   await formRef.value.validate(async (valid: boolean) => {
     if (valid) {
       if (totalAmount.value <= 0) {
-        ElMessage.warning('合计金额必须大于0')
+        ElMessage.warning(isTravelType.value ? '合计金额必须大于0' : '请输入报销金额')
         return
       }
-      const missingNote = form.detail.segments.some((seg: any) =>
+      const missingNote = isTravelType.value && form.detail.segments.some((seg: any) =>
         (seg.otherFees || []).some((f: any) => f.type === REIMBURSEMENT_OTHER_FEE_TYPE && !(f.note || '').trim())
       )
       if (missingNote) {
