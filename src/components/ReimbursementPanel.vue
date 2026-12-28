@@ -95,7 +95,7 @@
         stripe
         fit
       >
-        <el-table-column prop="application_code" label="报销编号" width="100">
+        <el-table-column prop="application_code" label="报销编号" width="140" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="id-badge">#{{ row.application_code || row.seqNo || row.id }}</span>
           </template>
@@ -834,7 +834,7 @@ const filteredReimbursementRecords = computed(() => {
       const db = new Date(b.submitDate || b.createdAt || 0).getTime()
       return db - da
     })
-    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || arr.length - idx }))
+    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || 'BX' + String(arr.length - idx).padStart(4, '0') }))
 })
 
 const getDistributedUsersForApplication = (applicationId: number, applicationType: string) => {
@@ -1084,7 +1084,9 @@ defineExpose({ fetchData })
   overflow-y: auto;
   max-height: 330px;
 }
+:deep(.nowrap-cell .cell) { white-space: nowrap; }
 .id-badge {
+  white-space: nowrap; display: inline-block;
   background: rgba(30, 90, 168, 0.1);
   color: #1E5AA8;
   padding: 0.25rem 0.5rem;

@@ -1,7 +1,7 @@
 // applicationCode.js
 // OA 申请持久化编号生成器（方案C）
-// 6 类申请各自独立连续编号：请假 Q0001 / 报销 B0001 / 招待 E0001 /
-// 会议 M0001 / 出差 T0001 / 协同 P0001。
+// 6 类申请各自独立连续编号，前缀统一取「申请名称两个汉字拼音首字母」：
+// 请假 QJ0001 / 报销 BX0001 / 招待 ZD0001 / 会议 HY0001 / 出差 CC0001 / 协同 XT0001。
 //
 // 取号机制：序列表 application_code_sequences 按 code_type 原子自增。
 //   UPDATE ... SET next_val = LAST_INSERT_ID(next_val) 在同一连接上取号，
@@ -10,19 +10,19 @@
 
 /** 申请类型 → 序列表 code_type / 编号前缀 / 目标表 */
 const CODE_META = {
-  leave:         { codeType: 'leave',         prefix: 'Q', table: 'leave_applications' },
-  reimbursement: { codeType: 'reimbursement', prefix: 'B', table: 'reimbursements' },
-  entertainment: { codeType: 'entertainment', prefix: 'E', table: 'entertainment_expenses' },
-  meeting:       { codeType: 'meeting',       prefix: 'M', table: 'meetings' },
-  businessTrip:  { codeType: 'businessTrip',  prefix: 'T', table: 'business_trip_applications' },
-  project:       { codeType: 'project',       prefix: 'P', table: 'project_applications' }
+  leave:         { codeType: 'leave',         prefix: 'QJ', table: 'leave_applications' },
+  reimbursement: { codeType: 'reimbursement', prefix: 'BX', table: 'reimbursements' },
+  entertainment: { codeType: 'entertainment', prefix: 'ZD', table: 'entertainment_expenses' },
+  meeting:       { codeType: 'meeting',       prefix: 'HY', table: 'meetings' },
+  businessTrip:  { codeType: 'businessTrip',  prefix: 'CC', table: 'business_trip_applications' },
+  project:       { codeType: 'project',       prefix: 'XT', table: 'project_applications' }
 };
 
 /**
  * 为指定申请类型取一个持久化编号
  * @param {object} pool         mysql 连接池
  * @param {string} type         申请类型（CODE_META 的键）
- * @returns {Promise<string>}   形如 Q0001 的编号
+ * @returns {Promise<string>}   形如 QJ0001 的编号
  */
 export async function nextApplicationCode(pool, type) {
   const meta = CODE_META[type];
@@ -58,8 +58,9 @@ export async function nextApplicationCode(pool, type) {
   }
 
   // 降级：按该表已用编号最大值 +1（并发下可能重复，仅作老环境兜底）
+  // 兼容旧 1 位前缀(Q0001) 与新 2 位前缀(QJ0001)：第 3 位是数字则按新前缀取，否则按旧前缀取
   const [maxRows] = await pool.query(
-    `SELECT MAX(CAST(SUBSTRING(application_code, 2) AS UNSIGNED)) AS mx FROM \`${meta.table}\``
+    `SELECT MAX(CAST(CASE WHEN SUBSTRING(application_code, 3, 1) REGEXP '[0-9]' THEN SUBSTRING(application_code, 3) ELSE SUBSTRING(application_code, 2) END AS UNSIGNED)) AS mx FROM \`${meta.table}\``
   );
   const n = Number(maxRows[0]?.mx || 0) + 1;
   return `${meta.prefix}${String(n).padStart(4, '0')}`;

@@ -429,7 +429,7 @@
 
     <el-dialog v-model="statDetailDialogVisible" :title="statDetailTitle" width="800px" :modal="false">
       <el-table :data="statDetailRecords" style="width: 100%">
-        <el-table-column prop="application_code" label="编号" width="100">
+        <el-table-column prop="application_code" label="编号" width="140" class-name="nowrap-cell">
           <template #default="{ row }">#{{ displayApplicationCode(row, row._type) }}</template>
         </el-table-column>
         <el-table-column label="类型" width="100">

@@ -31,7 +31,12 @@
 
     <div class="ft-table-wrapper">
       <el-table :data="list" v-loading="loading" stripe style="width:100%" :row-class-name="rowCls">
-        <el-table-column type="index" label="序号" width="60" :index="indexMethod" align="center" />
+        <el-table-column type="index" label="序号" width="96" :index="indexMethod" align="center">
+          <template #default="{ row, $index }">
+            <span>{{ indexMethod($index) }}</span>
+            <span v-if="rowBadge(row)" class="sft-badge" :class="rowBadge(row) === '新增' ? 'sft-badge-new' : 'sft-badge-upd'">{{ rowBadge(row) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="owner" label="负责人" width="100" />
         <el-table-column prop="customer_name" label="客户名单" min-width="260" :resizable="true" show-overflow-tooltip>
           <template #default="{ row }">
@@ -192,7 +197,7 @@ import './salesRowHighlight.css'
 
 const props = defineProps<{ perm: any, visitMonth?: string, visitMonths?: string[] }>()
 const emit = defineEmits(['customer-click', 'refresh-stats', 'open-visit-records', 'view-detail', 'update:visitMonth'])
-const { rowCls: hlRowCls, markSeen } = useSalesRowHighlight('deal', () => { list.value = [...list.value] })
+const { rowCls: hlRowCls, rowBadge, markSeen } = useSalesRowHighlight('deal', () => { list.value = [...list.value] })
 const visitMonthModel = computed({
   get: () => props.visitMonth || '',
   set: (v: string) => emit('update:visitMonth', v)

@@ -29,14 +29,21 @@ const detailSignedMoneyText = (v: any): string => {
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}`
 }
 
-/** 申请编号统一展示：优先持久化编号，回退老编号(project_code/trip_code)，最后回退数据库 id */
+/** 申请类型 → 编号前缀（申请名称两字拼音首字母） */
+export const APPLICATION_CODE_PREFIX: Record<string, string> = {
+  leave: 'QJ', reimbursement: 'BX', entertainment: 'ZD',
+  meeting: 'HY', businessTrip: 'CC', project: 'XT'
+}
+
+/** 申请编号统一展示：优先持久化编号，回退老编号(project_code/trip_code)，再回退带类型前缀的 seqNo，最后带前缀 id */
 export const displayApplicationCode = (row: any, type?: string): string => {
   if (!row) return ''
   if (row.application_code) return String(row.application_code)
   if (type === 'project' && row.project_code) return String(row.project_code)
   if (type === 'businessTrip' && row.trip_code) return String(row.trip_code)
+  const prefix = APPLICATION_CODE_PREFIX[type || ''] || ''
   if (row.seqNo) return String(row.seqNo)
-  return row.id ? String(row.id) : ''
+  return row.id ? `${prefix}${String(row.id).padStart(4, '0')}` : ''
 }
 
 /** 报销单/详情里「其他费用」的展示文本：选了「其他」则显示说明，否则显示类型 */

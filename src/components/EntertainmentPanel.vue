@@ -58,7 +58,7 @@
 
     <div v-if="viewMode === 'list'" class="list-view">
       <el-table :data="filteredEntertainmentRecords" style="width: 100%" :header-cell-style="{ background: '#f5f7fa', color: '#606266' }" stripe fit>
-        <el-table-column prop="application_code" label="编号" width="80">
+        <el-table-column prop="application_code" label="编号" width="140" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="id-badge">#{{ row.application_code || row.seqNo || row.id }}</span></template>
         </el-table-column>
@@ -466,7 +466,7 @@ const filteredEntertainmentRecords = computed(() => {
       const db = new Date(b.submitDate || b.createdAt || 0).getTime()
       return db - da
     })
-    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || arr.length - idx }))
+    .map((r, idx, arr) => ({ ...r, seqNo: r.application_code || 'ZD' + String(arr.length - idx).padStart(4, '0') }))
 })
 
 const loadEntertainmentRecords = async () => {
@@ -617,7 +617,9 @@ defineExpose({ fetchData })
 .list-view { background: rgba(255, 255, 255, 0.5); border-radius: 12px; overflow: hidden; }
 :deep(.el-table) { max-height: 380px; }
 :deep(.el-table__body-wrapper) { overflow-y: auto; max-height: 330px; }
-.id-badge { background: rgba(30, 90, 168, 0.1); color: #1E5AA8; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: 500; }
+:deep(.nowrap-cell .cell) { white-space: nowrap; }
+.id-badge {
+  white-space: nowrap; display: inline-block; background: rgba(30, 90, 168, 0.1); color: #1E5AA8; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: 500; }
 .type-tag { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.8rem; font-weight: 500; }
 .type-tag.type-餐饮 { background: rgba(255, 152, 0, 0.1); color: #FF9800; border: 1px solid rgba(255, 152, 0, 0.3); }
 .type-tag.type-礼品 { background: rgba(156, 39, 176, 0.1); color: #9C27B0; border: 1px solid rgba(156, 39, 176, 0.3); }
