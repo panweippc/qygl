@@ -282,7 +282,7 @@
                 <template #append>自动计算</template>
               </el-input>
             </el-form-item>
-            <el-form-item v-else label="报销金额" prop="directAmount">
+            <el-form-item v-else label="报销金额" prop="detail.directAmount">
               <el-input v-model.number="form.detail.directAmount" type="number" placeholder="请输入本次报销金额" :min="0">
                 <template #prefix>¥</template>
               </el-input>
@@ -478,15 +478,17 @@ const form = reactive({
 
 const rules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
-  directAmount: [
-    {
-      validator: (_rule: any, value: any, cb: any) => {
-        if (!isTravelType.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
-        else cb()
-      },
-      trigger: 'blur'
-    }
-  ],
+  detail: {
+    directAmount: [
+      {
+        validator: (_rule: any, value: any, cb: any) => {
+          if (!isTravelType.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
+          else cb()
+        },
+        trigger: 'blur'
+      }
+    ]
+  },
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
   reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
@@ -580,31 +582,30 @@ const loadForEdit = async () => {
       const rec = arr.find((r: any) => Number(r.id) === Number(editId))
       if (rec) {
         isResubmit.value = true
-        // 下划线列名转驼峰后与表单字段自动匹配
+        // 下划线列名转驼峰后与表单字段自动匹配（detail 是 JSON 字符串，需单独解析，不能整体覆盖响应式对象）
         const camel: Record<string, any> = {}
         for (const [k, v] of Object.entries(rec)) {
           camel[k.replace(/_([a-z])/g, (_m, c) => c.toUpperCase())] = v
         }
         for (const key of Object.keys(form)) {
+          if (key === 'detail') continue
           if (camel[key] !== undefined && camel[key] !== null) form[key] = camel[key]
         }
-        // 审批人：表单存员工 id，接口返回姓名（rec.approver 为姓名字符串）
-        if (rec.approver) {
-          const opt = approverOptions.value.find((o: any) => o.name === rec.approver)
-          if (opt) form.approver = opt.id
-          else if (!form.approver) form.approver = rec.approver
-        }
+        // 审批人：下拉框 value 为员工姓名（emp.name），接口返回姓名字符串，直接回填姓名
+        if (rec.approver) form.approver = rec.approver
         returnReason.value = rec.return_reason || ''
         // 补录开关需为布尔值，数据库返回 0/1
         form.isSupplementary = !!Number(rec.is_supplementary || 0)
         form.supplementaryReason = rec.supplementary_reason || ''
-        // 兼容旧数据：其他费用三字段 → otherFees 数组
+        // 解析 detail JSON 合并进响应式对象，兼容旧数据：其他费用三字段 → otherFees 数组
         try {
-          const rawDetail: any = (form as any).detail
+          const rawDetail: any = rec.detail
           const detailObj = typeof rawDetail === 'string' ? JSON.parse(rawDetail) : rawDetail
-          if (Array.isArray(detailObj?.segments)) {
-            detailObj.segments.forEach(normalizeOtherFees)
-            ;(form as any).detail = detailObj
+          if (detailObj && typeof detailObj === 'object') {
+            Object.assign(form.detail, detailObj)
+            if (Array.isArray(form.detail.segments)) {
+              form.detail.segments.forEach(normalizeOtherFees)
+            }
           }
         } catch {}
         // 非差旅费：把原合计金额回填到「报销金额」，避免重提时变成 0

@@ -17,8 +17,11 @@ router.get('/monthly-reports', async (req, res) => {
     const roleName = String(req.user?.roleName || '').toLowerCase();
     const isGM = isBuiltinAdmin(req.user?.username)
       || ['总经理', '系统管理员', 'admin', 'gm'].includes(roleName);
+    // 方案A：独立「月报查看全部」白名单，仅放宽「读」权限，不影响提交与编辑能力
+    const MONTHLY_REPORT_VIEWERS = ['陈东'];
+    const canViewAll = isGM || MONTHLY_REPORT_VIEWERS.includes(req.user?.username);
     let reports;
-    if (isGM) {
+    if (canViewAll) {
       // 李智鑫/管理员：可看他人「已提交」的月报 + 自己的全部（含暂存草稿）；
       // 他人「暂存(draft)」的月报不对外可见，仅本人可见
       [reports] = await pool.execute(

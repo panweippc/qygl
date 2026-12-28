@@ -3151,12 +3151,12 @@ onUnmounted(() => {
   gap: 18px;
 }
 .detail-two-col .detail-col-main {
-  flex: 1 1 60%;
+  flex: 1 1 64%;
   min-width: 0;
 }
 .detail-two-col .detail-col-side {
-  flex: 1 1 40%;
-  min-width: 340px;
+  flex: 1 1 36%;
+  min-width: 320px;
   padding-left: 16px;
   border-left: 1px solid #ebeef5;
 }
@@ -3166,14 +3166,18 @@ onUnmounted(() => {
 .detail-two-col .lifecycle-block {
   margin-top: 0;
 }
+.detail-two-col :deep(.el-descriptions__table) {
+  table-layout: fixed;
+}
 .detail-two-col :deep(.el-descriptions__label) {
-  width: 110px;
+  width: 92px;
 }
 .detail-two-col :deep(.el-descriptions__content) {
   font-size: 14px;
   line-height: 1.6;
   white-space: normal;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 960px) {
   .detail-two-col .detail-columns { flex-direction: column; }

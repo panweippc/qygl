@@ -414,7 +414,6 @@ export const getDetailFields = (item: any, type: string, currentUsername: string
       '报销事由': item.reason,
       ...buildReimbursementDetailFields(item),
       '审批人': item.approver || '-',
-      '附件': item.attachments || '',
       '提交时间': item.submitDate
     },
     meeting: {
@@ -1681,20 +1680,24 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
 <meta charset="UTF-8">
 <title>请假单 #${displayApplicationCode(row, 'leave')}</title>
 <style>
-  @page { size: A4 portrait; margin: 8mm; }
+  @page { size: A5 landscape; margin: 4mm 6mm; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: "楷体", "SimSun", "宋体", serif; color: #000; font-size: 16px; background: #fff; }
-  .form-wrap { width: 100%; margin: 0 auto; border: 2px solid #000; padding: 0; }
+  body { font-family: "楷体", "KaiTi", "SimSun", "宋体", serif; color: #000; font-size: 15px; background: #fff; }
+  .form-wrap { width: 100%; margin: 0 auto; border: none; padding: 0; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-  td { border: 2px solid #000; padding: 8px 10px; vertical-align: middle; min-height: 32px; overflow-wrap: anywhere; word-break: break-word; }
-  .title-row td { text-align: center; font-size: 28px; font-weight: bold; letter-spacing: 12px; padding: 10px; border-bottom: none; font-family: "SimHei","黑体",sans-serif; min-height: 0; }
-  .date-row td { text-align: right; padding: 8px 10px; font-size: 15px; letter-spacing: 2px; border-top: none; border-bottom: none; min-height: 0; }
-  .label { text-align: center; font-weight: bold; font-size: 16px; padding: 8px 10px; }
-  .field-value { font-weight: normal; padding: 8px 10px; font-size: 16px; }
-  .content-area { line-height: 1.6; padding: 8px 10px; font-size: 16px; }
-  .approval-area { padding: 8px 10px; }
-  .approval-result { color: #c00; font-weight: bold; font-size: 18px; }
-  .approval-sign { text-align: right; font-size: 14px; color: #333; margin-top: 8px; }
+  td { border: 1px solid #333; padding: 13px 12px; vertical-align: middle; overflow-wrap: anywhere; word-break: break-word; font-family: "楷体", "KaiTi", "SimSun", "宋体", serif; font-size: 15px; color: #000; }
+  .title-row td { text-align: center; font-size: 26px; font-weight: bold; letter-spacing: 14px; padding: 4px 0 6px; border: none; font-family: "SimHei","黑体",sans-serif; }
+  .date-row td { text-align: right; padding: 0 4px 8px; font-size: 14px; letter-spacing: 1px; border: none; }
+  .r-name td, .r-time td { height: 48px; }
+  .r-reason td { height: 50px; }
+  .r-approve td { height: 62px; }
+  .r-remark td { height: 46px; }
+  .label { text-align: center; font-weight: bold; }
+  .field-value { font-weight: normal; }
+  .content-area { line-height: 1.7; }
+  .approval-area { padding: 13px 12px; }
+  .approval-result { color: #c00; font-weight: bold; font-size: 17px; }
+  .approval-sign { text-align: right; font-size: 13px; color: #333; margin-top: 6px; }
   .print-hint { text-align: center; margin-top: 10px; font-size: 11px; color: #999; }
   @media print { .print-hint { display: none; } body { margin: 0; padding: 0; } .form-wrap { margin: 0 auto; } }
 </style>
@@ -1716,13 +1719,13 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
     <tr class="date-row">
       <td colspan="6">${formatDateCN(new Date()) || '　年　月　日'}</td>
     </tr>
-    <tr>
+    <tr class="r-name">
       <td class="label">姓名</td>
       <td class="field-value" colspan="2">${row.applicant || ''}</td>
       <td class="label">部门</td>
       <td class="field-value" colspan="2">${department || ''}</td>
     </tr>
-    <tr>
+    <tr class="r-time">
       <td class="label">请假时间</td>
       <td class="field-value" colspan="5">
         ${yearS || '____'}年${monthS || '__'}月${dayS || '__'}日
@@ -1730,11 +1733,11 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
         ，共 <strong>${daysDisplay}</strong>
       </td>
     </tr>
-    <tr>
+    <tr class="r-reason">
       <td class="label">请假原因</td>
       <td colspan="5" class="content-area">${reason || ''}</td>
     </tr>
-    <tr>
+    <tr class="r-approve">
       <td class="label">部门意见</td>
       <td class="approval-area" colspan="2">
         ${deptOpinion ? `<div class="approval-result">${deptOpinion}</div>` : ''}
@@ -1746,7 +1749,7 @@ export const exportLeaveFormHTML = (row: any, department?: string, autoPrint?: b
         ${leaderName ? `<div class="approval-sign">— ${leaderName}</div>` : ''}
       </td>
     </tr>
-    <tr>
+    <tr class="r-remark">
       <td class="label">备注</td>
       <td colspan="5" class="approval-area"></td>
     </tr>

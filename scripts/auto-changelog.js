@@ -3,7 +3,9 @@
 // 机制：
 //   1. 读最新 git tag（git describe --tags --abbrev=0）作为版本号。
 //   2. 读该 tag 的附注注解（git tag -l --format=%(contents)）作为日志正文来源。
-//      约定注解格式：release vX.Y.Z: 关键词1/关键词2/关键词3
+//      约定注解格式（分组版）：release vX.Y.Z: 分类A→明细1/明细2 || 分类B→明细1/明细2
+//      分类之间用 || 分隔，分类标题与明细之间用 → 分隔，明细之间用 / 分隔；
+//      生成正文为「分类标题 →」下缩进列出该分类全部明细，兼容旧版平铺 / 分隔格式。
 //   3. 按 version 幂等去重：changelogs 表已有该版本则跳过，不重复插入。
 // 设计：中文全程 Node 处理（不经过 bat/powershell），规避部署机 GBK(936) 把中文注解解码成乱码。
 // 凭证：复用后端同一套 .env 的 DB_HOST/DB_USER/DB_PASSWORD/DB_NAME，不硬编码。
@@ -38,9 +40,27 @@ async function main() {
   let summary = raw.replace(/^release\s+v?[\d.]+\s*[:：]\s*/i, '').trim();
   if (!summary || summary === version) summary = '版本功能更新';
 
-  // 3. 斜杠/顿号/逗号分隔的关键词转成项目符号列表
-  const items = summary.split(/[\/、,，]/).map(s => s.trim()).filter(Boolean);
-  const content = items.length > 1 ? items.map(s => '• ' + s).join('\n') : summary;
+  // 3. 正文排版：
+  //    分组版（含 || 与 →）：分类标题后跟箭头，箭头下缩进逐条列出该分类全部明细；
+  //    旧版平铺（无 →）：仍按斜杠/顿号/逗号拆成项目符号列表，兼容历史标签。
+  let content;
+  if (summary.includes('→') && summary.includes('||')) {
+    const groups = summary.split(/\s*\|\|\s*/).map(s => s.trim()).filter(Boolean);
+    const lines = [];
+    for (const g of groups) {
+      const arrow = g.indexOf('→');
+      if (arrow < 0) { lines.push('• ' + g); continue; }
+      const heading = g.slice(0, arrow).trim();
+      const details = g.slice(arrow + 1).trim();
+      if (heading) lines.push(heading + ' →');
+      const items = details.split(/[\/、,，]/).map(s => s.trim()).filter(Boolean);
+      items.forEach(s => lines.push('  · ' + s));
+    }
+    content = lines.join('\n');
+  } else {
+    const items = summary.split(/[\/、,，]/).map(s => s.trim()).filter(Boolean);
+    content = items.length > 1 ? items.map(s => '• ' + s).join('\n') : summary;
+  }
 
   // 4. 变更类型：含"修复"归修复，否则新增
   const changeType = /修复|fix|bug/i.test(summary) ? '修复' : '新增';

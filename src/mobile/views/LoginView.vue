@@ -586,7 +586,9 @@ async function loadAdminContact() {
   try {
     const resp = await fetch('/api/public/admin-contact', { cache: 'no-store' })
     const json = await resp.json()
-    if (json.success && json.data?.name) adminContactName.value = json.data.name
+    // 兜底：后端返回乱码（含 U+FFFD 替换字符）时保持默认「管理员」
+    const name = json.data?.name
+    if (json.success && name && !String(name).includes('\uFFFD')) adminContactName.value = name
   } catch (e) { /* 接口异常则保留默认「管理员」 */ }
 }
 

@@ -8,6 +8,7 @@
           <el-option v-for="m in visitMonths" :key="m" :label="monthLabel(m)" :value="m" />
         </el-select>
         <el-button type="primary" @click="load">查询</el-button>
+        <el-button @click="refreshAll">刷新</el-button>
       </div>
       <div class="ft-actions">
         <el-button v-if="perm.canWrite" type="primary" @click="openEdit()">+ 新增</el-button>
@@ -35,7 +36,7 @@
         <el-table-column prop="report_month" label="申报月份" width="100" />
         <el-table-column label="拜访记录" width="90" class-name="cell-visit">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
+            <el-button link :type="Number(row.visit_count || 0) > 0 ? 'primary' : 'info'" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="210" fixed="right">
@@ -198,6 +199,13 @@ const page = ref(1)
 const pageSize = ref(20)
 const indexMethod = (index: number) => (page.value - 1) * pageSize.value + index + 1
 const filter = ref({ keyword: '', month: '' })
+// 刷新=清空所有搜索条件（含拜访月份）并回到第一页，展示全部数据
+function refreshAll() {
+  filter.value = { keyword: '', month: '' }
+  page.value = 1
+  if (props.visitMonth) emit('update:visitMonth', '')
+  else load()
+}
 const editVisible = ref(false)
 const diffVisible = ref(false)
 const diffRecordId = ref<number | null>(null)

@@ -1122,20 +1122,35 @@ router.get('/sales-four-tables/:type', requireSalesView, async (req, res) => {
       params.push(req.salesPerm.username);
     }
     const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
-    const [countRows] = await pool.execute(`SELECT COUNT(*) AS total FROM ${table} ${where}`, params);
-    const total = countRows[0].total;
     const pageNum = Math.max(1, parseInt(page));
     const sizeNum = parseInt(pageSize);
     const offset = (pageNum - 1) * sizeNum;
     // MySQL 5.7 在 prepared statement 中对 LIMIT/OFFSET 占位符校验严格，这里直接拼接整数
     const dealCols = type === 'deal' ? `, ${PAYMENT_STATUS_CASE} AS payment_status, ${IS_OVERDUE_CASE} AS is_overdue` : '';
-    const [rows] = await pool.execute(
-      `SELECT *${dealCols} FROM ${table} ${where} ORDER BY updated_at DESC LIMIT ${sizeNum} OFFSET ${offset}`,
-      params
-    );
-    // 拜访条数改由等价名集合 + 客户标识统计，避免改客户名单后「1 条」变「0 条」
-    await attachVisitCounts(pool, rows, visitMonth);
-    res.json({ success: true, data: { list: rows, total, page: parseInt(page), pageSize: parseInt(pageSize) } });
+    let list, total;
+    if (visitMonth) {
+      // 按拜访月份查询：只保留该月有拜访记录的行（visit_count > 0），再分页
+      // 需先查出满足筛选的全量行、挂上该月条数，过滤掉 0 条后再算 total 与切片
+      const [allRows] = await pool.execute(
+        `SELECT *${dealCols} FROM ${table} ${where} ORDER BY updated_at DESC`,
+        params
+      );
+      await attachVisitCounts(pool, allRows, visitMonth);
+      const hit = allRows.filter(r => Number(r.visit_count || 0) > 0);
+      total = hit.length;
+      list = hit.slice(offset, offset + sizeNum);
+    } else {
+      // 未查询（拜访月份=全部）：正常返回所有行，拜访记录列显示真实条数（含 0 条）
+      const [countRows] = await pool.execute(`SELECT COUNT(*) AS total FROM ${table} ${where}`, params);
+      total = countRows[0].total;
+      const [rows] = await pool.execute(
+        `SELECT *${dealCols} FROM ${table} ${where} ORDER BY updated_at DESC LIMIT ${sizeNum} OFFSET ${offset}`,
+        params
+      );
+      await attachVisitCounts(pool, rows, visitMonth);
+      list = rows;
+    }
+    res.json({ success: true, data: { list, total, page: parseInt(page), pageSize: parseInt(pageSize) } });
   } catch (error) {
     console.error('查询销售四表失败:', error);
     res.status(500).json({ success: false, message: '查询失败' });

@@ -668,10 +668,28 @@ router.delete('/announcements/:id', requireAnnounceAdmin, async (req, res) => {
   }
 });
 
+// 部署机 .env 若以 GBK/ANSI 保存中文，dotenv 按 UTF-8 读取会产生 U+FFFD 乱码（菱形问号），
+// 或 UTF-8 字节被当 latin1 读成「é..å..」。此处统一还原/校验/兜底，避免登录页显示乱码。
+function sanitizeAdminContactName(raw) {
+  const fallback = '管理员';
+  let s = String(raw || '').trim();
+  if (!s) return fallback;
+  // 全为 latin1 可表示字符时，先尝试 latin1→UTF-8 还原（UTF-8 字节被当 latin1 读的情况）
+  if (/^[\x20-\xFF]+$/.test(s)) {
+    try {
+      const fixed = Buffer.from(s, 'latin1').toString('utf8');
+      if (fixed && !fixed.includes('\uFFFD')) s = fixed;
+    } catch (e) { /* 忽略，走下方白名单校验 */ }
+  }
+  // 白名单：仅允许中文/英文/数字/常见标点，任何乱码（U+FFFD、希腊字母等）一律回退默认
+  if (!/^[\u4E00-\u9FA5A-Za-z0-9\s·\-\.\(\)（）]+$/.test(s)) return fallback;
+  return s;
+}
+
 // 公开接口：登录页「忘记密码」提示用系统管理员联系人（从环境变量读取，避免硬编码姓名）
 router.get('/public/admin-contact', async (req, res) => {
   try {
-    const name = process.env.ADMIN_CONTACT_NAME || '管理员';
+    const name = sanitizeAdminContactName(process.env.ADMIN_CONTACT_NAME);
     res.json({ success: true, data: { name } });
   } catch (error) {
     console.error('读取管理员联系人失败:', error);

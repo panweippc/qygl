@@ -63,8 +63,8 @@ router.post('/meetings/:id/withdraw', async (req, res) => {
           userId: uid,
           title: '申请已撤回',
           content: uid === operator
-            ? `您已撤回自己的会议申请（编号 ${id}）`
-            : `${operator} 撤回了一份会议申请（编号 ${id}），该申请已从您的待办中移除`,
+            ? `您已撤回自己的会议申请（编号 ${rec.application_code || id}）`
+            : `${operator} 撤回了一份会议申请（编号 ${rec.application_code || id}），该申请已从您的待办中移除`,
           type: 'approval',
           relatedId: parseInt(id),
           relatedType: 'meeting'

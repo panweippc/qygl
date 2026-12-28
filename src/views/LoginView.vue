@@ -88,7 +88,18 @@
                 <span class="cl-date">{{ c.publishDate }}</span>
               </div>
               <div class="cl-title" v-if="c.title">{{ c.title }}</div>
-              <div class="cl-content" v-if="c.content">{{ c.content }}</div>
+              <div class="cl-content" v-if="c.content">
+                <div class="cl-group" v-for="(g, gi) in changelogGroups(c.content)" :key="gi">
+                  <div class="cl-group-head" v-if="g.details.length" @click="toggleClGroup(c.id, gi)">
+                    <span class="cl-group-title">{{ g.title }}</span>
+                    <span class="cl-arrow" :class="{ open: isClGroupOpen(c.id, gi) }"></span>
+                  </div>
+                  <div class="cl-group-plain" v-else>{{ g.title }}</div>
+                  <div class="cl-group-body" v-if="g.details.length && isClGroupOpen(c.id, gi)">
+                    <div class="cl-detail" v-for="(d, di) in g.details" :key="di">{{ d }}</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -453,7 +464,9 @@ async function loadAdminContact() {
   try {
     const resp = await fetch('/api/public/admin-contact', { cache: 'no-store' })
     const json = await resp.json()
-    if (json.success && json.data?.name) adminContactName.value = json.data.name
+    // 兜底：后端返回乱码（含 U+FFFD 替换字符）时保持默认「管理员」
+    const name = json.data?.name
+    if (json.success && name && !String(name).includes('\uFFFD')) adminContactName.value = name
   } catch (e) { /* 失败时保持默认「管理员」 */ }
 }
 // 天气定位：默认呼和浩特，如需其他城市请改经纬度
@@ -719,6 +732,32 @@ const changelogs = ref<any[]>([])
 const changelogLoaded = ref(false)
 const changelogHistoryVisible = ref(false)
 const CL_TYPES = ['新增', '优化', '修复', '调整', '运维', '文档', '其他']
+
+// 把更新日志正文解析为「分类标题 + 明细列表」分组，默认折叠只显示标题
+function changelogGroups(content: any): { title: string, details: string[] }[] {
+  const groups: { title: string, details: string[] }[] = []
+  let current: { title: string, details: string[] } | null = null
+  for (const raw of String(content || '').split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    if (line.endsWith('→')) {
+      current = { title: line.replace(/\s*→\s*$/, ''), details: [] }
+      groups.push(current)
+    } else {
+      const text = line.replace(/^[•·\-]\s*/, '')
+      if (current) current.details.push(text)
+      else groups.push({ title: text, details: [] })
+    }
+  }
+  return groups
+}
+const clExpanded = ref<Record<string, boolean>>({})
+function clGroupKey(id: any, gi: number) { return `${id}-${gi}` }
+function isClGroupOpen(id: any, gi: number) { return !!clExpanded.value[clGroupKey(id, gi)] }
+function toggleClGroup(id: any, gi: number) {
+  const k = clGroupKey(id, gi)
+  clExpanded.value[k] = !clExpanded.value[k]
+}
 
 async function loadChangelogs() {
   try {

@@ -448,7 +448,7 @@
             <el-form-item v-if="isTravelReimbursement" label="合计金额">
               <el-input :model-value="reimbursementTotalAmountText" readonly><template #prefix>¥</template><template #append>自动计算</template></el-input>
             </el-form-item>
-            <el-form-item v-else label="报销金额" prop="directAmount">
+            <el-form-item v-else label="报销金额" prop="detail.directAmount">
               <el-input v-model.number="reimbursementForm.detail.directAmount" type="number" placeholder="请输入本次报销金额" :min="0"><template #prefix>¥</template></el-input>
             </el-form-item>
           </el-form>
@@ -612,15 +612,17 @@ const reimbursementRules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
   reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
-  directAmount: [
-    {
-      validator: (_rule: any, value: any, cb: any) => {
-        if (!isTravelReimbursement.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
-        else cb()
-      },
-      trigger: 'blur'
-    }
-  ]
+  detail: {
+    directAmount: [
+      {
+        validator: (_rule: any, value: any, cb: any) => {
+          if (!isTravelReimbursement.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
+          else cb()
+        },
+        trigger: 'blur'
+      }
+    ]
+  }
 }
 
 const reimbursementFormRef = ref()

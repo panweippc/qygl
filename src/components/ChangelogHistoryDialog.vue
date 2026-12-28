@@ -30,8 +30,17 @@
           <span class="chd-date">{{ c.publishDate }}</span>
         </div>
         <div class="chd-title" v-if="c.title">{{ c.title }}</div>
-        <div v-if="contentLines(c.content).length" class="chd-body">
-          <div v-for="(line, i) in contentLines(c.content)" :key="i" class="chd-line">{{ line }}</div>
+        <div v-if="changelogGroups(c.content).length" class="chd-body">
+          <div class="chd-group" v-for="(g, gi) in changelogGroups(c.content)" :key="gi">
+            <div class="chd-group-head" v-if="g.details.length" @click="toggleChdGroup(c.id, gi)">
+              <span class="chd-group-title">{{ g.title }}</span>
+              <span class="cl-arrow" :class="{ open: isChdGroupOpen(c.id, gi) }"></span>
+            </div>
+            <div class="chd-group-plain" v-else>{{ g.title }}</div>
+            <div class="chd-group-body" v-if="g.details.length && isChdGroupOpen(c.id, gi)">
+              <div class="chd-line" v-for="(d, di) in g.details" :key="di">{{ d }}</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -56,11 +65,30 @@ const keyword = ref('')
 
 const TYPE_OPTIONS = ['新增', '优化', '修复', '调整', '运维', '文档', '其他']
 
-function contentLines(content: any): string[] {
-  return String(content || '')
-    .split('\n')
-    .map(s => s.trim().replace(/^[•·\-]\s*/, ''))
-    .filter(Boolean)
+// 把更新日志正文解析为「分类标题 + 明细列表」分组，默认折叠只显示标题
+function changelogGroups(content: any): { title: string, details: string[] }[] {
+  const groups: { title: string, details: string[] }[] = []
+  let current: { title: string, details: string[] } | null = null
+  for (const raw of String(content || '').split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    if (line.endsWith('→')) {
+      current = { title: line.replace(/\s*→\s*$/, ''), details: [] }
+      groups.push(current)
+    } else {
+      const text = line.replace(/^[•·\-]\s*/, '')
+      if (current) current.details.push(text)
+      else groups.push({ title: text, details: [] })
+    }
+  }
+  return groups
+}
+const chdExpanded = ref<Record<string, boolean>>({})
+function chdGroupKey(id: any, gi: number) { return `${id}-${gi}` }
+function isChdGroupOpen(id: any, gi: number) { return !!chdExpanded.value[chdGroupKey(id, gi)] }
+function toggleChdGroup(id: any, gi: number) {
+  const k = chdGroupKey(id, gi)
+  chdExpanded.value[k] = !chdExpanded.value[k]
 }
 
 const typeOptions = computed(() => {
@@ -123,7 +151,16 @@ watch(() => props.modelValue, (open) => {
 .chd-top { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #fef0f0; color: #c45656; }
 .chd-date { margin-left: auto; font-size: 12px; color: #909399; }
 .chd-title { font-size: 13px; font-weight: 600; color: #303133; margin-top: 8px; }
-.chd-body { margin-top: 8px; padding-left: 12px; border-left: 2px solid #b5d4f4; }
-.chd-line { font-size: 13px; line-height: 1.8; color: #606266; }
-.chd-line::before { content: '• '; color: #1E5AA8; }
+.chd-body { margin-top: 8px; border-left: 2px solid #b5d4f4; padding-left: 8px; }
+.chd-group { margin-top: 6px; }
+.chd-group:first-child { margin-top: 0; }
+.chd-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; user-select: none; padding: 4px 8px; border-radius: 4px; background: rgba(30, 90, 168, 0.06); }
+.chd-group-head:hover { background: rgba(30, 90, 168, 0.12); }
+.chd-group-title { font-size: 13px; font-weight: 700; color: #1E5AA8; }
+.chd-group-plain { font-size: 13px; line-height: 1.8; color: #606266; padding: 4px 8px; }
+.cl-arrow { flex: none; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #1E5AA8; transition: transform .2s ease; }
+.cl-arrow.open { transform: rotate(180deg); }
+.chd-group-body { padding: 2px 4px 2px 12px; }
+.chd-line { font-size: 13px; line-height: 1.8; color: #606266; padding-left: 14px; }
+.chd-line::before { content: '• '; color: #7FA8D8; }
 </style>

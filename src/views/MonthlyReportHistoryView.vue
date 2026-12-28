@@ -37,9 +37,9 @@
           </el-select>
         </div>
 
-        <!-- 员工选择（仅管理员和总经理可见） -->
+        <!-- 员工选择（管理员、总经理及月报查看白名单可见） -->
         <div class="employee-selector">
-          <el-select v-if="isAdmin || isGeneralManager" v-model="selectedEmployee" placeholder="选择员工" class="employee-select">
+          <el-select v-if="canViewAll" v-model="selectedEmployee" placeholder="选择员工" class="employee-select">
             <el-option label="全部" :value="0" />
             <el-option
               v-for="employee in filteredEmployees"
@@ -52,7 +52,7 @@
 
         <!-- 月报列表 -->
         <div class="history-section">
-          <h3 class="section-subtitle">{{ isAdmin || isGeneralManager ? '所有用户月报' : '我的历史月报' }}</h3>
+          <h3 class="section-subtitle">{{ canViewAll ? '所有用户月报' : '我的历史月报' }}</h3>
           <div class="history-list">
             <template v-if="Object.keys(groupedReports).length > 0">
               <div v-for="(reports, title) in groupedReports" :key="title" class="month-group">
@@ -62,7 +62,7 @@
                     <span class="report-date-label">{{ report.date || '' }}</span>
                     <span v-if="normalizeReportType(report.reportType) !== 'monthly'" class="type-badge">{{ reportTypeLabel(report.reportType) }}</span>
                     <span v-if="report.status === 'draft'" class="draft-badge">草稿</span>
-                    <span v-if="isAdmin || isGeneralManager" class="report-employee">{{ report.username || getEmployeeName(report.userId) }}</span>
+                    <span v-if="canViewAll" class="report-employee">{{ report.username || getEmployeeName(report.userId) }}</span>
                     <span class="report-time">{{ report.createdAt || '' }}</span>
                   </div>
                   <div v-if="report.sections && report.sections.length > 0" class="report-sections">
@@ -370,6 +370,11 @@ const isGeneralManager = computed(() => {
   return currentUserRole.value === 'general_manager' || currentUserRole.value === '总经理'
 })
 
+// 方案A：可查看全部月报（仅放宽「读」范围，不影响「提交」与「编辑他人」权限）
+const canViewAll = computed(() => {
+  return isAdmin.value || isGeneralManager.value || localStorageUsername.value === '陈东'
+})
+
 // 编辑相关状态
 const dialogVisible = ref(false)
 const editForm = ref<{
@@ -535,15 +540,15 @@ const filteredReports = computed(() => {
   console.log('isAdmin:', isAdmin.value)
   console.log('isGeneralManager:', isGeneralManager.value)
   
-  // 非管理员和非总经理只能查看自己的月报
-  if (!isAdmin.value && !isGeneralManager.value) {
+  // 无查看全部权限的用户只能查看自己的月报
+  if (!canViewAll.value) {
     const currentUserId = getCurrentUserId()
     console.log('Current user ID:', currentUserId)
     result = result.filter(report => report.userId === currentUserId)
-    console.log('Filtered reports for non-admin/non-manager:', result.length)
-  } else if (isAdmin.value || isGeneralManager.value) {
-    // 管理员和总经理可以查看所有用户的月报
-    console.log('Admin/Manager viewing all reports')
+    console.log('Filtered reports for non-viewer:', result.length)
+  } else {
+    // 管理员/总经理/月报查看白名单可查看所有用户的月报
+    console.log('Viewer viewing all reports')
     // 如果选择了员工，按员工筛�?
     if (selectedEmployee.value && selectedEmployee.value !== 0) {
       console.log('Selected employee ID:', selectedEmployee.value)
