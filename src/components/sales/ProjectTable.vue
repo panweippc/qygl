@@ -38,13 +38,13 @@
             <el-button link type="primary" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <div class="op-cell">
-              <el-button v-if="perm.canWrite" text size="small" @click="openEdit(row)">编辑</el-button>
-              <el-button text size="small" @click="openVersions(row)">版本</el-button>
-              <el-button v-if="perm.canWrite" text size="small" @click="openTransfer(row)">转交</el-button>
-              <el-button v-if="perm.canWrite" text size="small" type="danger" @click="remove(row)">删除</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="openEdit(row)" class="op-fill-primary">编辑</el-button>
+              <el-button size="small" @click="openVersions(row)" class="op-fill-view">版本</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="openTransfer(row)" class="op-fill-primary">转交</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="remove(row)" class="op-fill-danger">删除</el-button>
             </div>
           </template>
         </el-table-column>
@@ -311,8 +311,7 @@ defineExpose({ load })
 .sub-title { font-weight: 600; margin-bottom: 0.5rem; display: flex; justify-content: space-between; align-items: center; }
 .dialog-body { max-height: 60vh; overflow-y: auto; padding-right: 0.5rem; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.ft-table-wrapper { width: 100%; overflow-x: auto; border: 1px solid #ebeef5; border-radius: 4px; }
-.ft-table-wrapper :deep(.el-table) { min-width: max-content; }
+.ft-table-wrapper { width: 100%; border: 1px solid #ebeef5; border-radius: 4px; }
 .op-cell { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
 .op-cell :deep(.el-button) { padding: 0 4px; margin-left: 0 !important; margin-right: 0; }
 </style>

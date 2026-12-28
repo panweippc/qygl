@@ -147,13 +147,7 @@
         <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
-              <el-button
-                v-if="canApprove(row)"
-                size="small"
-                type="primary"
-                @click="handleApprove(row)"
-                class="action-btn-small"
-              >
+              <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">
                 审批
               </el-button>
               <el-tag
@@ -164,45 +158,19 @@
               >
                 已下发
               </el-tag>
-              <el-button
-                v-if="canReturn(row)"
-                size="small"
-                type="warning"
-                @click="returnReimbursementAction(row)"
-              >
+              <el-button v-if="canReturn(row)" size="small" @click="returnReimbursementAction(row)" class="op-fill-warn">
                 退回
               </el-button>
-              <el-button
-                v-if="canWithdraw(row)"
-                size="small"
-                @click="withdrawReimbursementAction(row)"
-                class="cancel-btn"
-                :disabled="hasApproverActed(row)"
-                :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''"
-              >
+              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawReimbursementAction(row)" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''" class="op-fill-warn">
                 撤回
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="warning"
-                @click="resubmitReimbursement(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="resubmitReimbursement(row)" class="op-fill-primary">
                 重新提交
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="danger"
-                @click="deleteReimbursementAction(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="deleteReimbursementAction(row)" class="op-fill-danger">
                 删除
               </el-button>
-              <el-button
-                size="small"
-                @click="$emit('view-detail', row, 'reimbursement')"
-                class="view-btn"
-              >
+              <el-button size="small" @click="$emit('view-detail', row, 'reimbursement')" class="op-fill-view">
                 详情
               </el-button>
             </div>

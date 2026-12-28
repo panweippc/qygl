@@ -155,12 +155,12 @@
               </template>
               <el-table-column label="操作" width="380" fixed="right">
                 <template #default="{ row }">
-                  <el-button size="small" @click="viewDetail(row)" class="edit-btn">详情</el-button>
-                  <el-button v-if="row.status === '闲置' && (row.assetType !== 'consumable' || (row.availableQuantity == null ? row.quantity : row.availableQuantity) > 0)" size="small" type="primary" @click="quickOp(row, '领用')" class="edit-btn">领用</el-button>
-                  <el-button v-if="row.status === '在用'" size="small" @click="quickOp(row, '归还')" class="edit-btn">归还</el-button>
-                  <el-button size="small" @click="editAsset(row)" class="edit-btn" :disabled="row.status === '报废'" :title="row.status === '报废' ? '已报废资产不可编辑' : ''">编辑</el-button>
-                  <el-button size="small" @click="openTransfer(row)" class="edit-btn" :disabled="row.status === '报废' || hasOngoingInventory" :title="hasOngoingInventory ? '盘点冻结中不可调拨' : '调拨责任人/部门/位置'">调拨</el-button>
-                  <el-button size="small" @click="removeAsset(row)" class="delete-btn">删除</el-button>
+                  <el-button size="small" @click="viewDetail(row)" class="op-fill-view">详情</el-button>
+                  <el-button v-if="row.status === '闲置' && (row.assetType !== 'consumable' || (row.availableQuantity == null ? row.quantity : row.availableQuantity) > 0)" size="small" @click="quickOp(row, '领用')" class="op-fill-primary">领用</el-button>
+                  <el-button v-if="row.status === '在用'" size="small" @click="quickOp(row, '归还')" class="op-fill-primary">归还</el-button>
+                  <el-button size="small" @click="editAsset(row)" :disabled="row.status === '报废'" :title="row.status === '报废' ? '已报废资产不可编辑' : ''" class="op-fill-primary">编辑</el-button>
+                  <el-button size="small" @click="openTransfer(row)" :disabled="row.status === '报废' || hasOngoingInventory" :title="hasOngoingInventory ? '盘点冻结中不可调拨' : '调拨责任人/部门/位置'" class="op-fill-primary">调拨</el-button>
+                  <el-button size="small" @click="removeAsset(row)" class="op-fill-danger">删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -203,9 +203,9 @@
               <el-table-column prop="createdAt" label="创建时间" width="170" />
               <el-table-column label="操作" width="220" fixed="right">
                 <template #default="{ row }">
-                  <el-button size="small" @click="openInventory(row)" class="edit-btn">盘点</el-button>
-                  <el-button v-if="row.status==='进行中'" size="small" type="success" @click="completeInv(row)" class="edit-btn">完成</el-button>
-                  <el-button v-if="row.status==='进行中'" size="small" type="warning" @click="voidInv(row)" class="edit-btn">作废</el-button>
+                  <el-button size="small" @click="openInventory(row)" class="op-fill-primary">盘点</el-button>
+                  <el-button v-if="row.status==='进行中'" size="small" @click="completeInv(row)" class="op-fill-primary">完成</el-button>
+                  <el-button v-if="row.status==='进行中'" size="small" @click="voidInv(row)" class="op-fill-warn">作废</el-button>
                   <span v-if="row.status==='已作废'" style="color:#999;font-size:12px">已作废</span>
                 </template>
               </el-table-column>
@@ -715,9 +715,9 @@
         <el-table-column prop="lastRunAt" label="上次生成" width="160" />
         <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" type="success" @click="runPlan(row)" :disabled="row.status!=='启用'">立即生成</el-button>
-            <el-button size="small" @click="togglePlan(row)">{{ row.status==='启用'?'停用':'启用' }}</el-button>
-            <el-button size="small" type="danger" @click="removePlan(row)">删除</el-button>
+            <el-button size="small" @click="runPlan(row)" :disabled="row.status!=='启用'" class="op-fill-primary">立即生成</el-button>
+            <el-button size="small" @click="togglePlan(row)" class="op-fill-primary">{{ row.status==='启用'?'停用':'启用' }}</el-button>
+            <el-button size="small" @click="removePlan(row)" class="op-fill-danger">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

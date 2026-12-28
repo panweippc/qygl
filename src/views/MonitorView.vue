@@ -135,12 +135,7 @@
         </el-table-column>
         <el-table-column label="操作" width="120" v-if="hasPermission" fixed="right">
           <template #default="scope">
-            <el-button 
-              v-if="!scope.row.is_resolved"
-              type="primary" 
-              size="small" 
-              @click="resolveAlert(scope.row.id)"
-            >
+            <el-button v-if="!scope.row.is_resolved" size="small" @click="resolveAlert(scope.row.id)" class="op-fill-primary">
               解决
             </el-button>
           </template>

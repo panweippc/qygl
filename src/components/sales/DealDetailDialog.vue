@@ -41,8 +41,8 @@
           </el-table-column>
           <el-table-column v-if="perm.canWrite" label="操作" width="140" fixed="right">
             <template #default="{ row }">
-              <el-button text size="small" @click="openEdit(k.key, row)">编辑</el-button>
-              <el-button text size="small" type="danger" @click="removeSub(k.key, row)">删除</el-button>
+              <el-button size="small" @click="openEdit(k.key, row)" class="op-fill-primary">编辑</el-button>
+              <el-button size="small" @click="removeSub(k.key, row)" class="op-fill-danger">删除</el-button>
             </template>
           </el-table-column>
         </el-table>

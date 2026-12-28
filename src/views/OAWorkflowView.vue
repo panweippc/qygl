@@ -275,13 +275,7 @@
                     <el-table-column label="操作" width="200" fixed="right">
                       <template #default="{ row }">
                         <div class="action-group">
-                          <el-button
-                            v-if="row.status !== '已处理'"
-                            size="small"
-                            type="primary"
-                            @click="toggleDistributedRead(row)"
-                            class="action-btn-small"
-                          >
+                          <el-button v-if="row.status !== '已处理'" size="small" @click="toggleDistributedRead(row)" class="op-fill-primary">
                             标为已处理
                           </el-button>
                           <el-tag
@@ -293,19 +287,10 @@
                           >
                             已处理
                           </el-tag>
-                          <el-button
-                            size="small"
-                            @click="viewDistributedDetail(row)"
-                            class="view-btn"
-                          >
+                          <el-button size="small" @click="viewDistributedDetail(row)" class="op-fill-view">
                             详情
                           </el-button>
-                          <el-button
-                            v-if="row.applicationType !== 'reimbursement' && !(isCurrentUserZhang && (row.applicationType === 'meeting' || row.applicationType === 'project'))"
-                            size="small"
-                            @click="printRow(row)"
-                            class="print-row-btn"
-                          >打印</el-button>
+                          <el-button v-if="row.applicationType !== 'reimbursement' && !(isCurrentUserZhang && (row.applicationType === 'meeting' || row.applicationType === 'project'))" size="small" @click="printRow(row)" class="op-fill-view">打印</el-button>
                         </div>
                       </template>
                     </el-table-column>
@@ -370,7 +355,7 @@
                             </el-table-column>
                             <el-table-column label="操作" width="100" fixed="right">
                               <template #default="{ row: sub }">
-                                <el-button size="small" @click="viewDistributedDetail(sub)" class="view-btn">详情</el-button>
+                                <el-button size="small" @click="viewDistributedDetail(sub)" class="op-fill-view">详情</el-button>
                               </template>
                             </el-table-column>
                           </el-table>
@@ -414,7 +399,7 @@
                     </el-table-column>
                     <el-table-column label="操作" width="100" fixed="right">
                       <template #default="{ row }">
-                        <el-button size="small" @click="viewGroupDistributedDetail(row)" class="view-btn">详情</el-button>
+                        <el-button size="small" @click="viewGroupDistributedDetail(row)" class="op-fill-view">详情</el-button>
                       </template>
                     </el-table-column>
                   </el-table>
@@ -459,7 +444,7 @@
         </el-table-column>
         <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" @click="viewDetail(row, row._type)">详情</el-button>
+            <el-button size="small" @click="viewDetail(row, row._type)" class="op-fill-view">详情</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -1698,6 +1683,26 @@ const lifecycleTimeline = computed(() => {
       processNote: n.processComment || '',
       order: ACTION_ORDER.notice + 0.5, // 同秒时排在下发上方，与下发/知会写入顺序一致，隔断标记才能命中
       isNotice: true
+    })
+  }
+  // 兜底：若审批日志/下发/知会全部为空（例如后端 appendApprovalLog 因异常静默失败、
+  // 或历史数据缺失日志），基于申请主表合成一个「提交申请」节点，保证详情弹窗右栏
+  // 生命周期永不空白。真实日志加载成功后 nodes 非空，此兜底自动失效。
+  if (nodes.length === 0 && currentDetailItem.value) {
+    const item = currentDetailItem.value as any
+    const applicant = item.applicant || item.organizer || item.applicant_name || item.name || item.createdBy || ''
+    const time = item.createdAt || item.created_at || item.submitTime || ''
+    const approver = item.approver || item.currentApprover || ''
+    const isProject = currentDetailType.value === 'project'
+    nodes.push({
+      time,
+      actor: applicant,
+      actorRole: '申请人',
+      action: 'submit',
+      title: isProject ? '发起协同' : '提交申请',
+      desc: approver ? `提交给 ${extractRealName(approver)} 审批` : (isProject ? '发起协同' : '提交申请'),
+      order: ACTION_ORDER.submit,
+      isDistribute: false
     })
   }
   // 按时间倒序：最新的在最上方，最早的在最下方。

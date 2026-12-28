@@ -51,13 +51,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="report_month" label="申报月份" width="100" />
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
             <div class="op-cell">
-              <el-button v-if="perm.canWrite" text size="small" @click.stop="openEdit(row)">编辑</el-button>
-              <el-button text size="small" @click.stop="openVersions(row)">版本</el-button>
-              <el-button v-if="perm.canWrite" text size="small" @click.stop="openTransfer(row)">转交</el-button>
-              <el-button v-if="perm.canWrite" text size="small" type="danger" @click.stop="remove(row)">删除</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click.stop="openEdit(row)" class="op-fill-primary">编辑</el-button>
+              <el-button size="small" @click.stop="openVersions(row)" class="op-fill-view">版本</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click.stop="openTransfer(row)" class="op-fill-primary">转交</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click.stop="remove(row)" class="op-fill-danger">删除</el-button>
             </div>
           </template>
         </el-table-column>
@@ -300,8 +300,7 @@ defineExpose({ load })
 .dialog-body { max-height: 60vh; overflow-y: auto; padding-right: 0.5rem; }
 .dest-hint { margin-bottom: 0.75rem; }
 .dialog-footer { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.ft-table-wrapper { width: 100%; overflow-x: auto; border: 1px solid #ebeef5; border-radius: 4px; }
-.ft-table-wrapper :deep(.el-table) { min-width: max-content; }
+.ft-table-wrapper { width: 100%; border: 1px solid #ebeef5; border-radius: 4px; }
 .ft-table-wrapper :deep(.customer-cell) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .op-cell { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
 .op-cell :deep(.el-button) { padding: 0 4px; margin-left: 0 !important; margin-right: 0; }

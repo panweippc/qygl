@@ -181,26 +181,14 @@
             <div class="action-group">
               <!-- 知会行：处理/已处理 + 知会详情，不复用审批/下发按钮 -->
               <template v-if="isNoticeRow(row)">
-                <el-button
-                  v-if="getNoticeStatus(row) !== '已处理'"
-                  size="small"
-                  type="primary"
-                  @click="$emit('process-notice', row._notice)"
-                  class="action-btn-small"
-                >
+                <el-button v-if="getNoticeStatus(row) !== '已处理'" size="small" @click="$emit('process-notice', row._notice)" class="op-fill-primary">
                   处理
                 </el-button>
                 <el-tag v-else type="success" size="small" effect="plain">已处理</el-tag>
-                <el-button size="small" @click="$emit('view-notice-detail', row._notice)" class="view-btn">详情</el-button>
+                <el-button size="small" @click="$emit('view-notice-detail', row._notice)" class="op-fill-view">详情</el-button>
               </template>
               <template v-else>
-              <el-button
-                v-if="row.status === '审批中' && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))"
-                size="small"
-                type="primary"
-                @click="handleApprove(row)"
-                class="action-btn-small"
-              >
+              <el-button v-if="row.status === '审批中' && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))" size="small" @click="handleApprove(row)" class="op-fill-primary">
                 审批
               </el-button>
               <el-tag
@@ -211,45 +199,19 @@
               >
                 已下发
               </el-tag>
-              <el-button
-                v-if="canReturn(row)"
-                size="small"
-                type="warning"
-                @click="returnLeaveAction(row)"
-              >
+              <el-button v-if="canReturn(row)" size="small" @click="returnLeaveAction(row)" class="op-fill-warn">
                 退回
               </el-button>
-              <el-button
-                v-if="canWithdraw(row)"
-                size="small"
-                @click="withdrawLeaveAction(row)"
-                class="cancel-btn"
-                :disabled="hasApproverActed(row)"
-                :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''"
-              >
+              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawLeaveAction(row)" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''" class="op-fill-warn">
                 撤回
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="warning"
-                @click="resubmitLeave(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="resubmitLeave(row)" class="op-fill-primary">
                 重新提交
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="danger"
-                @click="deleteLeaveAction(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="deleteLeaveAction(row)" class="op-fill-danger">
                 删除
               </el-button>
-              <el-button
-                size="small"
-                @click="$emit('view-detail', row, 'leave')"
-                class="view-btn"
-              >
+              <el-button size="small" @click="$emit('view-detail', row, 'leave')" class="op-fill-view">
                 详情
               </el-button>
               </template>

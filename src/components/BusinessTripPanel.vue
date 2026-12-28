@@ -119,13 +119,7 @@
         <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
-              <el-button
-                v-if="(row.status === '审批中' || row.status === 'pending') && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))"
-                size="small"
-                type="primary"
-                @click="handleApprove(row)"
-                class="action-btn-small"
-              >
+              <el-button v-if="(row.status === '审批中' || row.status === 'pending') && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))" size="small" @click="handleApprove(row)" class="op-fill-primary">
                 审批
               </el-button>
               <el-tag
@@ -136,45 +130,19 @@
               >
                 已下发
               </el-tag>
-              <el-button
-                v-if="canReturn(row)"
-                size="small"
-                type="warning"
-                @click="returnBusinessTripAction(row)"
-              >
+              <el-button v-if="canReturn(row)" size="small" @click="returnBusinessTripAction(row)" class="op-fill-warn">
                 退回
               </el-button>
-              <el-button
-                v-if="canWithdraw(row)"
-                size="small"
-                @click="withdrawBusinessTripAction(row)"
-                class="cancel-btn"
-                :disabled="hasApproverActed(row)"
-                :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''"
-              >
+              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawBusinessTripAction(row)" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''" class="op-fill-warn">
                 撤回
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="warning"
-                @click="resubmitBusinessTrip(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="resubmitBusinessTrip(row)" class="op-fill-primary">
                 重新提交
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="danger"
-                @click="deleteBusinessTripAction(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="deleteBusinessTripAction(row)" class="op-fill-danger">
                 删除
               </el-button>
-              <el-button
-                size="small"
-                @click="$emit('view-detail', row, 'businessTrip')"
-                class="view-btn"
-              >
+              <el-button size="small" @click="$emit('view-detail', row, 'businessTrip')" class="op-fill-view">
                 详情
               </el-button>
             </div>

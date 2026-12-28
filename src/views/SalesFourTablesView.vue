@@ -2,26 +2,16 @@
   <div class="sft-page">
     <PageHeaderBar title="销售漏斗">
       <template #actions>
-        <el-popover placement="bottom-end" :width="380" trigger="click" popper-class="sft-guide-popover">
-          <template #reference>
-            <el-button size="small" circle title="使用说明">
-              <el-icon><QuestionFilled /></el-icon>
-            </el-button>
-          </template>
-          <div class="sft-guide-pop">
-            <p class="sft-guide-title">销售四表使用说明</p>
-            <p>本模块包含「意向漏斗、重点漏斗、成交用户、大项目进展」四张表。销售部成员和业务中心经理可在线填写或 Excel 导入；李智鑫（总经理/管理员）可查看全部数据。每次保存自动生成版本快照，支持字段级差异对比。</p>
-          </div>
-        </el-popover>
         <el-button size="small" type="primary" @click="openExport">导出 Excel</el-button>
-        <el-button size="small" @click="openLogs()">导入/导出记录</el-button>
-        <el-popover v-if="perm.canWrite" v-model:visible="moreVisible" placement="bottom-end" :width="200" trigger="click">
+        <el-popover v-model:visible="moreVisible" placement="bottom-end" :width="220" trigger="click">
           <template #reference>
             <el-button size="small">更多</el-button>
           </template>
           <div style="display:flex;flex-direction:column;align-items:stretch;gap:2px">
-            <el-button size="small" text @click="openMoreCleanup">清理版本快照</el-button>
-            <el-button size="small" text @click="openMoreTransfer">批量转交（离职交接）</el-button>
+            <el-button size="small" text @click="openMoreGuide"><el-icon><QuestionFilled /></el-icon>使用说明</el-button>
+            <el-button size="small" text @click="openMoreLogs">导入/导出记录</el-button>
+            <el-button v-if="perm.canWrite" size="small" text @click="openMoreCleanup">清理版本快照</el-button>
+            <el-button v-if="perm.canWrite" size="small" text @click="openMoreTransfer">批量转交（离职交接）</el-button>
           </div>
         </el-popover>
         <el-tag v-if="perm.canWrite" type="success">可写入</el-tag>
@@ -64,6 +54,12 @@
         <el-button @click="cleanupVisible = false">取消</el-button>
         <el-button type="primary" :loading="cleaning" @click="submitCleanup">开始清理</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="guideVisible" title="销售四表使用说明" width="520px">
+      <div class="sft-guide-pop">
+        <p>本模块包含「意向漏斗、重点漏斗、成交用户、大项目进展」四张表。销售部成员和业务中心经理可在线填写或 Excel 导入；李智鑫（总经理/管理员）可查看全部数据。每次保存自动生成版本快照，支持字段级差异对比。</p>
+      </div>
     </el-dialog>
 
     <el-dialog v-model="exportVisible" title="导出 Excel" width="520px">
@@ -173,6 +169,9 @@ async function loadVisitMonths() {
 function onVisitMonthChanged(v: string) { visitMonth.value = v }
 const batchTransferVisible = ref(false)
 const moreVisible = ref(false)
+const guideVisible = ref(false)
+function openMoreGuide() { moreVisible.value = false; guideVisible.value = true }
+function openMoreLogs() { moreVisible.value = false; openLogs() }
 function openMoreCleanup() { moreVisible.value = false; openCleanup() }
 function openMoreTransfer() { moreVisible.value = false; batchTransferVisible.value = true }
 

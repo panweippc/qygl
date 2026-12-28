@@ -19,7 +19,7 @@
           <el-table-column prop="report_date" label="日期" width="110" />
           <el-table-column label="操作" width="80" fixed="right">
             <template #default="{ row }">
-              <el-button text size="small" @click="jump(sec.type, row.id)">查看</el-button>
+              <el-button size="small" @click="jump(sec.type, row.id)" class="op-fill-view">查看</el-button>
             </template>
           </el-table-column>
         </el-table>

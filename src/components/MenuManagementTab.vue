@@ -33,9 +33,9 @@
         <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <div class="action-btns">
-              <el-button size="small" @click="editMenu(row)">编辑</el-button>
-              <el-button size="small" @click="addSubMenu(row)">添加子菜单</el-button>
-              <el-button size="small" type="danger" @click="deleteMenu(row.id)">删除</el-button>
+              <el-button size="small" @click="editMenu(row)" class="op-fill-primary">编辑</el-button>
+              <el-button size="small" @click="addSubMenu(row)" class="op-fill-primary">添加子菜单</el-button>
+              <el-button size="small" @click="deleteMenu(row.id)" class="op-fill-danger">删除</el-button>
             </div>
           </template>
         </el-table-column>

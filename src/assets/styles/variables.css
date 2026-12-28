@@ -95,3 +95,47 @@
   --breakpoint-xl: 1200px;
   --breakpoint-2xl: 1400px;
 }
+
+/* ===== 操作列统一填充按钮（方案A语义色 + 图3填充） ===== */
+.el-button.op-fill-primary,
+.el-button.op-fill-warn,
+.el-button.op-fill-view,
+.el-button.op-fill-danger {
+  padding: 4px 8px !important;
+  height: auto !important;
+  line-height: 18px !important;
+  font-size: 12px !important;
+  border-radius: 4px !important;
+  font-weight: 500 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  white-space: nowrap !important;
+}
+.el-button.op-fill-primary {
+  background: linear-gradient(45deg, #1E5AA8, #87CEEB) !important;
+  color: #fff !important;
+  border: none !important;
+}
+.el-button.op-fill-primary:hover { filter: brightness(1.08); color: #fff !important; }
+.el-button.op-fill-warn {
+  background: #E6A23C !important;
+  color: #fff !important;
+  border: none !important;
+}
+.el-button.op-fill-warn:hover { background: #d89024 !important; color: #fff !important; }
+.el-button.op-fill-view {
+  background: rgba(30, 90, 168, 0.1) !important;
+  color: #1E5AA8 !important;
+  border: 1px solid rgba(30, 90, 168, 0.3) !important;
+}
+.el-button.op-fill-view:hover { background: rgba(30, 90, 168, 0.18) !important; color: #1E5AA8 !important; }
+.el-button.op-fill-danger {
+  background: #F56C6C !important;
+  color: #fff !important;
+  border: none !important;
+}
+.el-button.op-fill-danger:hover { background: #e85454 !important; color: #fff !important; }
+.el-button.op-fill-primary.is-disabled,
+.el-button.op-fill-warn.is-disabled,
+.el-button.op-fill-view.is-disabled,
+.el-button.op-fill-danger.is-disabled { opacity: .5 !important; }

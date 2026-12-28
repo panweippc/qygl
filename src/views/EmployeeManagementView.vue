@@ -204,13 +204,13 @@
 
                 <template #default="{ row }">
 
-                  <el-button size="small" @click="editEmployee(row)" class="edit-btn" v-if="hasPerm('btn_edit')">
+                  <el-button size="small" @click="editEmployee(row)" v-if="hasPerm('btn_edit')" class="op-fill-primary">
 
                      编辑
 
                    </el-button>
 
-                  <el-button size="small" @click="deleteEmployee(row.name)" class="delete-btn" v-if="hasPerm('btn_delete')">
+                  <el-button size="small" @click="deleteEmployee(row.name)" v-if="hasPerm('btn_delete')" class="op-fill-danger">
 
                      删除
 

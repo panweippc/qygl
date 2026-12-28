@@ -84,14 +84,14 @@
         <el-table-column prop="report_month" label="申报月份" width="100" />
         <el-table-column prop="site_count" label="站点数" width="80" />
         <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-        <el-table-column label="操作" width="170" fixed="right">
+        <el-table-column label="操作" width="255" fixed="right">
           <template #default="{ row }">
             <div class="op-cell">
-              <el-button text size="small" @click="openDetail(row)">详情</el-button>
-              <el-button v-if="perm.canWrite" text size="small" @click="openEdit(row)">编辑</el-button>
-              <el-button text size="small" @click="openVersions(row)">版本</el-button>
-              <el-button v-if="perm.canWrite" text size="small" @click="openTransfer(row)">转交</el-button>
-              <el-button v-if="perm.canWrite" text size="small" type="danger" @click="remove(row)">删除</el-button>
+              <el-button size="small" @click="openDetail(row)" class="op-fill-view">详情</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="openEdit(row)" class="op-fill-primary">编辑</el-button>
+              <el-button size="small" @click="openVersions(row)" class="op-fill-view">版本</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="openTransfer(row)" class="op-fill-primary">转交</el-button>
+              <el-button v-if="perm.canWrite" size="small" @click="remove(row)" class="op-fill-danger">删除</el-button>
             </div>
           </template>
         </el-table-column>
@@ -421,8 +421,7 @@ defineExpose({ load })
 :deep(.pending-field .el-input__wrapper) { box-shadow: 0 0 0 1px #e6a23c inset; }
 .muted-cell { color: #909399; font-size: 0.85rem; }
 .overdue-amt { color: #c62828; font-weight: 700; }
-.ft-table-wrapper { width: 100%; overflow-x: auto; border: 1px solid #ebeef5; border-radius: 4px; }
-.ft-table-wrapper :deep(.el-table) { min-width: max-content; }
+.ft-table-wrapper { width: 100%; border: 1px solid #ebeef5; border-radius: 4px; }
 .ft-table-wrapper :deep(.overdue-row) { background: #fef0f0 !important; }
 .ft-table-wrapper :deep(.overdue-row:hover > td) { background: #fde2e2 !important; }
 .op-cell { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }

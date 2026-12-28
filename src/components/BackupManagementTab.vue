@@ -26,10 +26,10 @@
         <el-table-column v-if="isAdmin" label="操作" width="380" align="center" fixed="right">
           <template #default="{ row }">
             <div class="op-btns">
-              <el-button size="small" @click="handleDownload(row)">下载SQL</el-button>
-              <el-button v-if="row.hasFiles" size="small" type="warning" plain @click="handleDownloadFiles(row)">下载附件包</el-button>
-              <el-button size="small" type="danger" plain :loading="restoringName === row.name" @click="handleRestore(row)">恢复</el-button>
-              <el-button size="small" type="danger" @click="handleDelete(row)">删除</el-button>
+              <el-button size="small" @click="handleDownload(row)" class="op-fill-view">下载SQL</el-button>
+              <el-button v-if="row.hasFiles" size="small" @click="handleDownloadFiles(row)" class="op-fill-view">下载附件包</el-button>
+              <el-button size="small" :loading="restoringName === row.name" @click="handleRestore(row)" class="op-fill-primary">恢复</el-button>
+              <el-button size="small" @click="handleDelete(row)" class="op-fill-danger">删除</el-button>
             </div>
           </template>
         </el-table-column>

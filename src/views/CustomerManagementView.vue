@@ -81,14 +81,14 @@
       </el-table-column>
       <el-table-column label="操作" width="340" fixed="right" class-name="op-col">
         <template #default="{ row }">
-          <el-button text size="small" type="primary" @click.stop="openDetail(row)">详情</el-button>
-          <el-button text size="small" v-if="row.pool_status === 'public'" @click.stop="claim(row)">认领</el-button>
-          <el-button text size="small" v-if="row.pool_status === 'private' && row.owner === currentUser" @click.stop="release(row)">释放</el-button>
-          <el-button text size="small" v-if="hasPerm('btn_edit') && canManage(row)" @click.stop="openEdit(row)">编辑</el-button>
-          <el-button text size="small" type="warning" v-if="activeTab === 'active' && canManage(row)" @click.stop="archiveCustomer(row)">放弃跟进</el-button>
-          <el-button text size="small" type="success" v-if="activeTab === 'archived' && canManage(row)" @click.stop="reactivateCustomer(row)">重新跟进</el-button>
+          <el-button size="small" @click.stop="openDetail(row)" class="op-fill-view">详情</el-button>
+          <el-button size="small" v-if="row.pool_status === 'public'" @click.stop="claim(row)" class="op-fill-primary">认领</el-button>
+          <el-button size="small" v-if="row.pool_status === 'private' && row.owner === currentUser" @click.stop="release(row)" class="op-fill-warn">释放</el-button>
+          <el-button size="small" v-if="hasPerm('btn_edit') && canManage(row)" @click.stop="openEdit(row)" class="op-fill-primary">编辑</el-button>
+          <el-button size="small" v-if="activeTab === 'active' && canManage(row)" @click.stop="archiveCustomer(row)" class="op-fill-warn">放弃跟进</el-button>
+          <el-button size="small" v-if="activeTab === 'archived' && canManage(row)" @click.stop="reactivateCustomer(row)" class="op-fill-primary">重新跟进</el-button>
           <el-dropdown trigger="click" @command="cmd => onMore(cmd, row)">
-            <el-button text size="small" @click.stop>更多</el-button>
+            <el-button size="small" @click.stop class="op-fill-view">更多</el-button>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-if="isManager && row.pool_status === 'public'" command="assign">分配</el-dropdown-item>
@@ -197,7 +197,7 @@
             </el-table-column>
             <el-table-column label="操作" width="100" fixed="right">
               <template #default>
-                <el-button type="primary" link size="small" @click="goFunnel">查看</el-button>
+                <el-button size="small" @click="goFunnel" class="op-fill-view">查看</el-button>
               </template>
             </el-table-column>
           </el-table>

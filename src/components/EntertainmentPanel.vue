@@ -112,18 +112,13 @@
         <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
-              <el-button v-if="canApprove(row)" size="small" type="primary" @click="handleApprove(row)" class="action-btn-small">审批</el-button>
+              <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">审批</el-button>
               <el-tag v-if="row.status === '已批准' && canDistribute && isDistributed(row, 'entertainment')" type="warning" size="small" effect="plain">已下发</el-tag>
-              <el-button v-if="canReturn(row)" size="small" type="warning" @click="returnEntertainmentAction(row)">退回</el-button>
-              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawEntertainmentAction(row)" class="cancel-btn" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''">撤回</el-button>
-              <el-button v-if="canResubmitDelete(row)" size="small" type="warning" @click="resubmitEntertainment(row)">重新提交</el-button>
-              <el-button v-if="canResubmitDelete(row)" size="small" type="danger" @click="deleteEntertainmentAction(row)">删除</el-button>
-              <el-button
-                v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '待处理'"
-                size="small"
-                type="primary"
-                @click="toggleRecordRead(row, 'entertainment')"
-              >
+              <el-button v-if="canReturn(row)" size="small" @click="returnEntertainmentAction(row)" class="op-fill-warn">退回</el-button>
+              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawEntertainmentAction(row)" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''" class="op-fill-warn">撤回</el-button>
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="resubmitEntertainment(row)" class="op-fill-primary">重新提交</el-button>
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="deleteEntertainmentAction(row)" class="op-fill-danger">删除</el-button>
+              <el-button v-if="entertainmentSubTab === 'received' && getMyDistribution(row, 'entertainment') && getDistributionStatus(row, 'entertainment') === '待处理'" size="small" @click="toggleRecordRead(row, 'entertainment')" class="op-fill-primary">
                 标为已处理
               </el-button>
               <el-tag
@@ -134,7 +129,7 @@
               >
                 已处理
               </el-tag>
-              <el-button size="small" @click="$emit('view-detail', row, 'entertainment')" class="view-btn">详情              </el-button>
+              <el-button size="small" @click="$emit('view-detail', row, 'entertainment')" class="op-fill-view">详情              </el-button>
             </div>
           </template>
         </el-table-column>

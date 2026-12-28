@@ -135,13 +135,7 @@
         <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
-              <el-button
-                v-if="canApprove(row)"
-                size="small"
-                type="primary"
-                @click="handleApprove(row)"
-                class="action-btn-small"
-              >
+              <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">
                 审批
               </el-button>
               <el-tag
@@ -152,46 +146,19 @@
               >
                 已下发
               </el-tag>
-              <el-button
-                v-if="canReturn(row)"
-                size="small"
-                type="warning"
-                @click="returnMeetingAction(row)"
-              >
+              <el-button v-if="canReturn(row)" size="small" @click="returnMeetingAction(row)" class="op-fill-warn">
                 退回
               </el-button>
-              <el-button
-                v-if="canWithdraw(row)"
-                size="small"
-                @click="withdrawMeetingAction(row)"
-                class="cancel-btn"
-                :disabled="hasApproverActed(row)"
-                :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''"
-              >
+              <el-button v-if="canWithdraw(row)" size="small" @click="withdrawMeetingAction(row)" :disabled="hasApproverActed(row)" :title="hasApproverActed(row) ? '审批人已处理该申请，无法撤回' : ''" class="op-fill-warn">
                 撤回
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="warning"
-                @click="resubmitMeeting(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="resubmitMeeting(row)" class="op-fill-primary">
                 重新提交
               </el-button>
-              <el-button
-                v-if="canResubmitDelete(row)"
-                size="small"
-                type="danger"
-                @click="deleteMeetingAction(row)"
-              >
+              <el-button v-if="canResubmitDelete(row)" size="small" @click="deleteMeetingAction(row)" class="op-fill-danger">
                 删除
               </el-button>
-              <el-button
-                v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionStatus(row, 'meeting') === '待处理'"
-                size="small"
-                type="primary"
-                @click="toggleRecordRead(row, 'meeting')"
-              >
+              <el-button v-if="meetingSubTab === 'received' && getMyDistribution(row, 'meeting') && getDistributionStatus(row, 'meeting') === '待处理'" size="small" @click="toggleRecordRead(row, 'meeting')" class="op-fill-primary">
                 标为已处理
               </el-button>
               <el-tag
@@ -202,11 +169,7 @@
               >
                 已处理
               </el-tag>
-              <el-button
-                size="small"
-                @click="$emit('view-detail', row, 'meeting')"
-                class="view-btn"
-              >
+              <el-button size="small" @click="$emit('view-detail', row, 'meeting')" class="op-fill-view">
                 详情
               </el-button>
             </div>

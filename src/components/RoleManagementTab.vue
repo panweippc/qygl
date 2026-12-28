@@ -27,9 +27,9 @@
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" @click="editRole(row)" class="edit-btn">编辑</el-button>
-            <el-button size="small" @click="assignPermissions(row)" class="perm-btn">权限</el-button>
-            <el-button size="small" type="danger" @click="deleteRole(row.id)" class="delete-btn">删除</el-button>
+            <el-button size="small" @click="editRole(row)" class="op-fill-primary">编辑</el-button>
+            <el-button size="small" @click="assignPermissions(row)" class="op-fill-view">权限</el-button>
+            <el-button size="small" @click="deleteRole(row.id)" class="op-fill-danger">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

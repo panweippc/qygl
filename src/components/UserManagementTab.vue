@@ -35,9 +35,9 @@
         </el-table-column>
         <el-table-column label="操作" width="280" fixed="right">
           <template #default="{ row }">
-            <el-button size="small" @click="editUser(row)" class="edit-btn">编辑</el-button>
-            <el-button size="small" @click="resetPassword(row)" class="reset-pwd-btn">重置密码</el-button>
-            <el-button size="small" type="danger" @click="deleteUser(row)" class="delete-btn">删除</el-button>
+            <el-button size="small" @click="editUser(row)" class="op-fill-primary">编辑</el-button>
+            <el-button size="small" @click="resetPassword(row)" class="op-fill-view">重置密码</el-button>
+            <el-button size="small" @click="deleteUser(row)" class="op-fill-danger">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

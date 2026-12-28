@@ -29,7 +29,7 @@
           </el-table-column>
           <el-table-column v-if="canWrite" label="操作" width="76" fixed="right" align="center">
             <template #default="{ row }">
-              <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+              <el-button size="small" @click="remove(row)" class="op-fill-danger">删除</el-button>
             </template>
           </el-table-column>
         </el-table>

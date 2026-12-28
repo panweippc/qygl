@@ -64,13 +64,8 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="viewDetail(row)">查看</el-button>
-            <el-button 
-              v-if="row.status === 'pending' && canApprove(row)" 
-              link 
-              type="success" 
-              @click="handleApprove(row)"
-            >
+            <el-button @click="viewDetail(row)" class="op-fill-view">查看</el-button>
+            <el-button v-if="row.status === 'pending' && canApprove(row)" @click="handleApprove(row)" class="op-fill-primary">
               审批
             </el-button>
           </template>

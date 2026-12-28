@@ -62,16 +62,16 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="220" fixed="right">
+          <el-table-column label="操作" width="255" fixed="right">
             <template #default="{ row }">
               <div class="am-ops">
                 <template v-if="isMine(row)">
-                  <el-button text size="small" @click="openEdit(row)">编辑</el-button>
-                  <el-button text size="small" @click="toggleTop(row)">{{ row.is_top ? '取消置顶' : '置顶' }}</el-button>
-                  <el-button text size="small" @click="toggleStatus(row)">{{ row.status === '已发布' ? '转为草稿' : '发布' }}</el-button>
-                  <el-button text size="small" type="danger" @click="remove(row)">删除</el-button>
+                  <el-button size="small" @click="openEdit(row)" class="op-fill-primary">编辑</el-button>
+                  <el-button size="small" @click="toggleTop(row)" class="op-fill-primary">{{ row.is_top ? '取消置顶' : '置顶' }}</el-button>
+                  <el-button size="small" @click="toggleStatus(row)" class="op-fill-primary">{{ row.status === '已发布' ? '转为草稿' : '发布' }}</el-button>
+                  <el-button size="small" @click="remove(row)" class="op-fill-danger">删除</el-button>
                 </template>
-                <el-button v-else text size="small" @click="openView(row)">查看</el-button>
+                <el-button v-else size="small" @click="openView(row)" class="op-fill-view">查看</el-button>
               </div>
             </template>
           </el-table-column>

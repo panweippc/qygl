@@ -102,7 +102,7 @@
             <el-table-column prop="submitDate" label="提交日期"></el-table-column>
             <el-table-column v-if="isAdmin" label="操作" width="120" fixed="right">
               <template #default="{ row }">
-                <el-button size="small" @click="approveReimbursement(row)" class="approve-btn">
+                <el-button size="small" @click="approveReimbursement(row)" class="op-fill-primary">
                   审批
                 </el-button>
               </template>
