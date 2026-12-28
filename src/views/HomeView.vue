@@ -208,7 +208,7 @@ function checkSoftReminder() {
       shown[key] = '1'
       localStorage.setItem(REMINDER_KEY, JSON.stringify(shown))
       softReminder.value = { ico, text }
-      setTimeout(() => { if (softReminder.value) softReminder.value = null }, 12000)
+      setTimeout(() => { if (softReminder.value) softReminder.value = null }, 2000)
     }
   } catch { /* 提醒失败不影响首页 */ }
 }
