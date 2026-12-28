@@ -32,10 +32,9 @@
         <!-- 今日生活面板：时段问候 + 日期天气 + 松弛一句 + 关怀 + 倒数 + 今日宜/忌/幸运色/打卡 -->
         <div class="login-greeting greet-panel" :style="greetPanelStyle">
           <div v-if="activeArt" class="greet-watermark" v-html="activeArt" @click="onWatermarkClick" title="点我有句悄悄话"></div>
-          <!-- 右上角：季节角标 + 一键还原 + 抽幸运签（按时间自动换季，一键还原回默认深蓝科技） -->
+          <!-- 右上角：季节角标 + 抽幸运签（皮肤按时间自动换季，无需手动还原） -->
           <div class="greet-topbar">
             <span class="season-ribbon-inline" :style="{ background: activeSkin.accent }" title="按时间自动切换季节主题">{{ activeSkin.ribbon }}</span>
-            <button type="button" class="topbar-btn" @click="resetSkin">↩ 一键还原</button>
             <button type="button" class="topbar-btn topbar-btn-accent" :style="{ borderColor: activeSkin.accent + '88', color: activeSkin.accent }" @click="onDrawFortune">🎋 抽幸运签</button>
           </div>
           <div class="greet-main">
@@ -517,10 +516,10 @@ function onDrawFortune() {
   whisperText.value = ''
 }
 
-// ===== 四季换肤（按时间自动套用，一键还原回默认深蓝科技，无手动选季）=====
-const SKIN_KEY = 'warm_login_skin'
-// 默认按时间自动换季；仅当用户点过「一键还原」固定为默认深蓝科技时才记住，忽略旧版残留的手动选季值
-const skinKey = ref<string>(localStorage.getItem(SKIN_KEY) === 'default' ? 'default' : autoSkinKey())
+// ===== 四季换肤（纯按时间自动套用：3~5春、6~8夏、9~11秋、12~2冬）=====
+// 清除旧版残留的一键还原/手动选季本地锁，始终按当前月份显示对应季节
+try { localStorage.removeItem('warm_login_skin'); localStorage.removeItem('warm_skin_key') } catch { /* ignore */ }
+const skinKey = computed(() => autoSkinKey())
 const activeSkin = computed(() => SKINS[skinKey.value] || SKINS.default)
 // 冬季不渲染雪人水印（用户反馈太丑）；其余季节正常显示
 const activeArt = computed(() => skinKey.value === 'winter' ? '' : (SEASON_ART[skinKey.value] || SEASON_ART.default))
@@ -565,13 +564,6 @@ const seasonParticles = computed(() => {
     return { style, char }
   })
 })
-// 一键还原：回到「默认 · 深蓝科技」（非回到当前季节），并记住该选择
-function resetSkin() {
-  skinKey.value = 'default'
-  localStorage.setItem(SKIN_KEY, 'default')
-}
-
-
 // ===== 每日鼓励语：内置寄语数组，按当天序号确定（全员当天一致），零外链 =====
 const DAILY_QUOTES = [
   '把简单的事做到极致，就是不简单。',
@@ -1147,7 +1139,7 @@ const handleLogin = async () => {
         type: 'success',
         dangerouslyUseHTMLString: true,
         message: `<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:22px;height:22px;display:inline-flex">${TOAST_CHECK_SVG}</span><span>${greetByHour()}，${safeName}，今天也辛苦啦</span></span>`,
-        duration: 3200
+        duration: 5000
       })
 
       router.push('/');
