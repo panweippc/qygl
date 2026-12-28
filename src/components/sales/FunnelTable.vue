@@ -4,6 +4,9 @@
       <div class="ft-filters">
         <el-input v-model="filter.keyword" placeholder="客户/客户所属/合作伙伴/owner" clearable style="width:220px" @keyup.enter="load" />
         <el-input v-model="filter.month" placeholder="申报月份 如 2024-07" clearable style="width:160px" @keyup.enter="load" />
+        <el-select v-model="visitMonthModel" placeholder="拜访月份：全部" clearable style="width:170px">
+          <el-option v-for="m in visitMonths" :key="m" :label="monthLabel(m)" :value="m" />
+        </el-select>
         <el-button type="primary" @click="load">查询</el-button>
       </div>
       <div class="ft-actions">
@@ -13,7 +16,7 @@
     </div>
 
     <div class="ft-table-wrapper">
-      <el-table :data="list" v-loading="loading" stripe style="width:100%" @row-click="(_, __, e) => (e && perm.canWrite) && openEdit(_)">
+      <el-table :data="list" v-loading="loading" stripe style="width:100%" :row-class-name="rowCls" @row-click="(_, __, e) => (e && perm.canWrite) && openEdit(_)">
         <el-table-column type="index" label="序号" width="60" :index="indexMethod" align="center" />
         <el-table-column prop="owner" label="owner" width="100" />
         <el-table-column prop="customer_name" label="客户名单" min-width="260" :resizable="true" show-overflow-tooltip>
@@ -22,14 +25,17 @@
           </template>
         </el-table-column>
         <el-table-column prop="partner_name" label="客户所属" min-width="140" :resizable="true" show-overflow-tooltip />
-        <el-table-column prop="partner" label="合作伙伴" min-width="140" :resizable="true" show-overflow-tooltip />
-        <el-table-column prop="sales_type" label="销售类型" width="100" />
-        <el-table-column prop="revenue_type" label="代理类型" width="100" />
+        <el-table-column label="拜访记录" width="90" class-name="cell-visit">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column prop="contact" label="联系人" width="100" show-overflow-tooltip />
+        <el-table-column prop="phone" label="电话" width="120" show-overflow-tooltip />
+        <el-table-column prop="opportunity_assessment" label="主管机会度" width="110" show-overflow-tooltip />
+        <el-table-column prop="success_or_giveup" label="成功/放弃" width="110" show-overflow-tooltip />
         <el-table-column prop="report_date" label="申报日期" width="110" />
         <el-table-column prop="product_type" label="产品类型" min-width="120" show-overflow-tooltip />
-        <el-table-column prop="monthly_repayment" label="本月回款" width="110">
-          <template #default="{ row }">{{ Number(row.monthly_repayment || 0).toLocaleString() }}</template>
-        </el-table-column>
         <el-table-column prop="estimated_total" label="预计总额" width="110">
           <template #default="{ row }">{{ Number(row.estimated_total || 0).toLocaleString() }}</template>
         </el-table-column>
@@ -40,11 +46,6 @@
           </template>
         </el-table-column>
         <el-table-column prop="report_month" label="申报月份" width="100" />
-        <el-table-column label="拜访记录" width="90">
-          <template #default="{ row }">
-            <el-button link type="primary" size="small" @click.stop="emit('open-visit-records', row.customer_name)">{{ Number(row.visit_count || 0) }} 条</el-button>
-          </template>
-        </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <div class="op-cell">
@@ -69,9 +70,9 @@
       @size-change="onSizeChange"
     />
 
-    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑' + title : '新增' + title" width="600px" align-center destroy-on-close>
+    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑' + title : '新增' + title" width="1000px" align-center destroy-on-close>
       <div class="dialog-body">
-        <el-form :model="editForm" label-width="120px">
+        <el-form :model="editForm" label-width="120px" class="two-col-form">
           <el-form-item label="负责人"><el-input v-model="editForm.owner" /></el-form-item>
           <el-form-item label="销售类型">
             <el-select v-model="editForm.sales_type" placeholder="请选择" style="width:100%">
@@ -141,9 +142,19 @@ import ImportDialog from './ImportDialog.vue'
 import DiffDialog from './DiffDialog.vue'
 import TransferDialog from './TransferDialog.vue'
 import { SALES_TYPE_OPTIONS, REVENUE_TYPE_OPTIONS, SALES_STATUS_BY_TYPE, destTypeByProgress, progressBandLabel, DEST_TYPE_LABEL } from './salesConstants'
+import { useSalesRowHighlight } from './useSalesRowHighlight'
+import './salesRowHighlight.css'
 
-const props = defineProps<{ type: 'intention' | 'key', title: string, perm: any }>()
-const emit = defineEmits(['customer-click', 'progress-jump', 'refresh-stats', 'open-visit-records'])
+const props = defineProps<{ type: 'intention' | 'key', title: string, perm: any, visitMonth?: string, visitMonths?: string[] }>()
+const emit = defineEmits(['customer-click', 'progress-jump', 'refresh-stats', 'open-visit-records', 'update:visitMonth'])
+const { rowCls, markSeen } = useSalesRowHighlight(props.type, () => { list.value = [...list.value] })
+const visitMonthModel = computed({
+  get: () => props.visitMonth || '',
+  set: (v: string) => emit('update:visitMonth', v)
+})
+const monthLabel = (m: string) => { const [y, mm] = String(m).split('-'); return `${y}年${Number(mm)}月` }
+watch(() => props.visitMonth, () => { page.value = 1; load() })
+const onVisitClick = (row: any) => { markSeen(row); emit('open-visit-records', row.customer_name, props.visitMonth || '') }
 
 const salesStatusOptions = computed(() => SALES_STATUS_BY_TYPE[props.type] || [])
 
@@ -179,6 +190,7 @@ async function load() {
     const qs = new URLSearchParams()
     if (filter.value.keyword) qs.set('keyword', filter.value.keyword)
     if (filter.value.month) qs.set('month', filter.value.month)
+    if (props.visitMonth) qs.set('visitMonth', props.visitMonth)
     qs.set('page', String(page.value))
     qs.set('pageSize', String(pageSize.value))
     const json = await salesFetchJSON(`/api/sales-four-tables/${props.type}?${qs.toString()}`)
@@ -191,6 +203,7 @@ async function load() {
 }
 
 function openEdit(row?: any) {
+  if (row) markSeen(row)
   editForm.value = row ? { ...row } : emptyForm()
   editVisible.value = true
 }
@@ -258,6 +271,7 @@ async function remove(row: any) {
 function openTransfer(row: any) { transferRow.value = row; transferVisible.value = true }
 function onTransferDone() { load() }
 function openVersions(row: any) {
+  markSeen(row)
   diffRecordId.value = row.id
   diffVisible.value = true
 }
@@ -286,4 +300,6 @@ defineExpose({ load })
 .ft-table-wrapper :deep(.customer-cell) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .op-cell { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
 .op-cell :deep(.el-button) { padding: 0 4px; margin-left: 0 !important; margin-right: 0; }
+.two-col-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.two-col-form :deep(.dest-hint) { grid-column: 1 / -1; }
 </style>

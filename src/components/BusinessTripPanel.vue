@@ -66,7 +66,7 @@
             <span>{{ row.purpose || row.reason || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="days" label="天数" width="80">
+        <el-table-column prop="days" label="天数" width="100" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="days-badge">{{ Number(row.days) === Math.floor(Number(row.days)) ? Math.floor(Number(row.days)) + '天' : row.days + '天' }}</span>
           </template>
@@ -90,7 +90,7 @@
             <el-tag v-if="row.is_supplementary" type="warning" size="small">补录</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="提交时间" width="100">
+        <el-table-column label="提交时间" width="120" class-name="nowrap-cell">
           <template #default="{ row }">
             {{ formatDate(row.submitDate, false) }}
           </template>
@@ -843,7 +843,9 @@ defineExpose({ fetchData })
   border-radius: 4px;
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
 }
+:deep(.nowrap-cell .cell) { white-space: nowrap; }
 .amount-badge {
   background: linear-gradient(135deg, rgba(76, 175, 80, 0.1), rgba(139, 195, 74, 0.1));
   color: #4CAF50;

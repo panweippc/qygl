@@ -79,13 +79,13 @@
       </div>
 
       <el-pagination
-        v-if="total > pageSize"
         v-model:current-page="page"
-        :page-size="pageSize"
+        v-model:page-size="pageSize"
+        :page-sizes="[10, 20, 50, 100]"
         :total="total"
-        layout="prev,pager,next,total"
-        small
+        layout="total, sizes, prev, pager, next"
         class="am-pagination"
+        @size-change="onSizeChange"
         @current-change="load"
       />
 
@@ -212,6 +212,7 @@ const list = ref<any[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
+const onSizeChange = () => { page.value = 1; load() }
 const loading = ref(false)
 const saving = ref(false)
 const editVisible = ref(false)

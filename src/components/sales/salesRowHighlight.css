@@ -1,0 +1,17 @@
+/* 销售四表「新增/改动变色 + 看过即消」行样式（需求 6A + A1） */
+.el-table tr.sft-row-new > td.el-table__cell {
+  background: #f0fdf4 !important;
+}
+.el-table tr.sft-row-new > td.el-table__cell:first-child {
+  box-shadow: inset 3px 0 0 #16a34a;
+}
+.el-table tr.sft-row-upd > td.el-table__cell {
+  background: #fffbeb !important;
+}
+.el-table tr.sft-row-upd > td.el-table__cell:first-child {
+  box-shadow: inset 3px 0 0 #d97706;
+}
+/* 改动行高亮「拜访记录」格（改动多为拜访记录） */
+.el-table tr.sft-row-upd > td.cell-visit.el-table__cell {
+  background: #fef3c7 !important;
+}

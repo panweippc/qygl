@@ -21,6 +21,7 @@ function checkVisitLengths(body) {
 // 保证「改名前的记录」依然可见；等效于不搬动任何历史数据就把断链接回来。
 router.get('/visit-records/customer/:customerName', async (req, res) => {
   const { customerName } = req.params;
+  const { visitMonth } = req.query;
   try {
     const { pool } = req.app.locals;
     const names = await resolveVisitNames(pool, customerName);
@@ -29,13 +30,31 @@ router.get('/visit-records/customer/:customerName', async (req, res) => {
     // 再按标识查拜访：即使客户名已经改过、拜访记录仍挂旧名，也能完整取回。
     const ids = await resolveCustomerIds(pool, customerName);
     const idCond = ids.length ? ` OR customer_id IN (${ids.map(() => '?').join(',')})` : '';
+    // 拜访月份过滤（格式 YYYY-MM）：与漏斗列表「拜访记录 N 条」口径一致
+    const monthCond = visitMonth ? ' AND LEFT(visitDate, 7) = ?' : '';
+    const monthParams = visitMonth ? [visitMonth] : [];
     const [data] = await pool.execute(
-      `SELECT * FROM visit_records WHERE (${cond.sql}${idCond}) AND is_deleted = 0 ORDER BY visitDate DESC, id DESC`,
-      [...cond.params, ...ids]
+      `SELECT * FROM visit_records WHERE (${cond.sql}${idCond}) AND is_deleted = 0${monthCond} ORDER BY visitDate DESC, id DESC`,
+      [...cond.params, ...ids, ...monthParams]
     );
     res.json({ success: true, data: data });
   } catch (error) {
     res.status(500).json({ success: false, message: '获取拜访记录失败' });
+  }
+});
+
+// 已有拜访记录的月份清单（供漏斗工具栏月份下拉使用，格式 YYYY-MM，倒序）
+router.get('/visit-records/months', async (req, res) => {
+  try {
+    const { pool } = req.app.locals;
+    const [rows] = await pool.execute(
+      `SELECT DISTINCT LEFT(visitDate, 7) AS month FROM visit_records
+       WHERE is_deleted = 0 AND visitDate IS NOT NULL AND LEFT(visitDate, 7) != ''
+       ORDER BY month DESC`
+    );
+    res.json({ success: true, data: rows.map(r => r.month).filter(Boolean) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: '获取拜访月份失败' });
   }
 });
 

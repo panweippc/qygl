@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" :title="`成交项目详情 · ${customerName || ''}`" width="920px" top="4vh" destroy-on-close>
+  <el-dialog v-model="visible" :title="`成交项目详情 · ${customerName || ''}`" width="1180px" top="4vh" destroy-on-close>
     <el-tabs v-model="activeTab">
       <el-tab-pane label="基本信息" name="basic">
         <div class="convert-bar">
@@ -49,7 +49,7 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="editVisible" :title="editingId ? '编辑' + editKindLabel : '新增' + editKindLabel" width="480px" append-to-body>
+    <el-dialog v-model="editVisible" :title="editingId ? '编辑' + editKindLabel : '新增' + editKindLabel" width="1000px" append-to-body>
       <el-form label-width="110px">
         <el-form-item v-for="f in currentKindFields" :key="f.name" :label="f.label">
           <el-date-picker v-if="f.type === 'date'" v-model="editForm[f.name]" value-format="YYYY-MM-DD" style="width:100%" />

@@ -73,7 +73,7 @@
         <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
       </el-table>
       <div class="pagination-bar" v-if="total > 0">
-        <el-pagination layout="total, prev, pager, next" :total="total" :page-size="pageSize" v-model:current-page="currentPage" @current-change="fetchLogs" background small />
+        <el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, sizes, prev, pager, next" @size-change="onSizeChange" @current-change="fetchLogs" />
       </div>
     </div>
     </div>
@@ -92,7 +92,8 @@ const total = ref(0)
 const modules = ref<{ value: string; label: string }[]>([])
 const actions = ref<{ value: string; label: string }[]>([])
 const currentPage = ref(1)
-const pageSize = 30
+const pageSize = ref(30)
+const onSizeChange = () => { currentPage.value = 1; fetchLogs() }
 const exporting = ref(false)
 // 李智鑫保留导出权限（历史约定）
 const isLiZhixin = computed(() => extractRealName(localStorage.getItem('username') || '') === '李智鑫')
@@ -186,7 +187,7 @@ async function fetchActions() {
 async function fetchLogs() {
   loading.value = true
   try {
-    const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize) })
+    const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize.value) })
     if (filters.value.module) params.set('module', filters.value.module)
     if (filters.value.action) params.set('action', filters.value.action)
     if (filters.value.startDate) params.set('startDate', filters.value.startDate)

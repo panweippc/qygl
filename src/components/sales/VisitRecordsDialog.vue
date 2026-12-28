@@ -76,7 +76,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesFetchJSON } from './salesApi'
 
-const props = defineProps<{ modelValue: boolean, customerName: string, canWrite?: boolean }>()
+const props = defineProps<{ modelValue: boolean, customerName: string, visitMonth?: string, canWrite?: boolean }>()
 const emit = defineEmits(['update:modelValue', 'changed'])
 const visible = computed({
   get: () => props.modelValue,
@@ -133,13 +133,15 @@ async function loadList() {
   if (!props.customerName) { list.value = []; return }
   loading.value = true
   try {
-    const json = await salesFetchJSON(`/api/visit-records/customer/${encodeURIComponent(props.customerName)}`)
+    const qs = props.visitMonth ? `?visitMonth=${encodeURIComponent(props.visitMonth)}` : ''
+    const json = await salesFetchJSON(`/api/visit-records/customer/${encodeURIComponent(props.customerName)}${qs}`)
     if (json.success) list.value = json.data || []
   } catch (e: any) { ElMessage.error('加载拜访记录失败: ' + e.message) }
   finally { loading.value = false }
 }
 
 watch(() => props.modelValue, (v) => { if (v) { showForm.value = false; loadList() } })
+watch(() => props.visitMonth, () => { if (props.modelValue) loadList() })
 
 async function save() {
   if (!form.value.visitDate || !form.value.visitPerson || !form.value.visitContent) {

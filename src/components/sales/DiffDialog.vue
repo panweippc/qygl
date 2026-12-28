@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="版本对比" width="780px">
+  <el-dialog v-model="visible" title="版本对比" width="1180px" top="5vh">
     <!-- 方案A+：版本对比只读，给由漏斗迁入且未补录的记录一个直达编辑的兜底入口 -->
     <div v-if="props.type === 'deal' && props.pendingFill" class="rb-fill-hint">
       <span>该记录由漏斗迁入，合同额、实际金额、回款金额、约定回款日期尚未补齐；版本对比仅供查看历史。</span>

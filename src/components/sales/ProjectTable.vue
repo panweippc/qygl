@@ -4,6 +4,9 @@
       <div class="ft-filters">
         <el-input v-model="filter.keyword" placeholder="客户名称" clearable style="width:200px" @keyup.enter="load" />
         <el-input v-model="filter.month" placeholder="申报月份 如 2024-07" clearable style="width:160px" @keyup.enter="load" />
+        <el-select v-model="visitMonthModel" placeholder="拜访月份：全部" clearable style="width:170px">
+          <el-option v-for="m in visitMonths" :key="m" :label="monthLabel(m)" :value="m" />
+        </el-select>
         <el-button type="primary" @click="load">查询</el-button>
       </div>
       <div class="ft-actions">
@@ -13,7 +16,7 @@
     </div>
 
     <div class="ft-table-wrapper">
-      <el-table :data="list" v-loading="loading" stripe style="width:100%">
+      <el-table :data="list" v-loading="loading" stripe style="width:100%" :row-class-name="rowCls">
         <el-table-column type="index" label="序号" width="60" :index="indexMethod" align="center" />
         <el-table-column prop="customer_name" label="客户名称" min-width="260" :resizable="true" show-overflow-tooltip>
           <template #default="{ row }">
@@ -25,9 +28,9 @@
         <el-table-column prop="project_owner" label="项目负责人" width="120" />
         <el-table-column prop="project_budget" label="项目预算" width="120" />
         <el-table-column prop="report_month" label="申报月份" width="100" />
-        <el-table-column label="拜访记录" width="90">
+        <el-table-column label="拜访记录" width="90" class-name="cell-visit">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click.stop="emit('open-visit-records', row.customer_name)">{{ Number(row.visit_count || 0) }} 条</el-button>
+            <el-button link type="primary" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
@@ -54,7 +57,7 @@
       @size-change="onSizeChange"
     />
 
-    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑大项目进展' : '新增大项目进展'" width="700px" align-center destroy-on-close>
+    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑大项目进展' : '新增大项目进展'" width="1000px" align-center destroy-on-close>
       <div class="dialog-body">
         <el-tabs v-model="projectTab">
         <el-tab-pane label="客户全貌" name="base">
@@ -164,15 +167,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { salesFetchJSON } from './salesApi'
 import DiffDialog from './DiffDialog.vue'
 import ImportDialog from './ImportDialog.vue'
 import TransferDialog from './TransferDialog.vue'
+import { useSalesRowHighlight } from './useSalesRowHighlight'
+import './salesRowHighlight.css'
 
-const props = defineProps<{ perm: any }>()
-const emit = defineEmits(['customer-click', 'refresh-stats', 'open-visit-records'])
+const props = defineProps<{ perm: any, visitMonth?: string, visitMonths?: string[] }>()
+const emit = defineEmits(['customer-click', 'refresh-stats', 'open-visit-records', 'update:visitMonth'])
+const { rowCls, markSeen } = useSalesRowHighlight('project', () => { list.value = [...list.value] })
+const visitMonthModel = computed({
+  get: () => props.visitMonth || '',
+  set: (v: string) => emit('update:visitMonth', v)
+})
+const monthLabel = (m: string) => { const [y, mm] = String(m).split('-'); return `${y}年${Number(mm)}月` }
+watch(() => props.visitMonth, () => { page.value = 1; load() })
+const onVisitClick = (row: any) => { markSeen(row); emit('open-visit-records', row.customer_name, props.visitMonth || '') }
 const list = ref<any[]>([])
 const loading = ref(false)
 const total = ref(0)
@@ -211,6 +224,7 @@ async function load() {
     const qs = new URLSearchParams()
     if (filter.value.keyword) qs.set('keyword', filter.value.keyword)
     if (filter.value.month) qs.set('month', filter.value.month)
+    if (props.visitMonth) qs.set('visitMonth', props.visitMonth)
     qs.set('page', String(page.value))
     qs.set('pageSize', String(pageSize.value))
     const json = await salesFetchJSON(`/api/sales-four-tables/project?${qs.toString()}`)
@@ -220,6 +234,7 @@ async function load() {
 }
 
 async function openEdit(row?: any) {
+  if (row) markSeen(row)
   if (row?.id) {
     try {
       const json = await salesFetchJSON(`/api/sales-four-tables/project/${row.id}`)
@@ -274,7 +289,7 @@ async function remove(row: any) {
 
 function openTransfer(row: any) { transferRow.value = row; transferVisible.value = true }
 function onTransferDone() { load() }
-function openVersions(row: any) { diffRecordId.value = row.id; diffVisible.value = true }
+function openVersions(row: any) { markSeen(row); diffRecordId.value = row.id; diffVisible.value = true }
 function onImportSuccess() { load(); emit('refresh-stats') }
 function onSizeChange(s: number) { pageSize.value = s; page.value = 1; load() }
 onMounted(load)

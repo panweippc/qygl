@@ -48,12 +48,14 @@
           </div>
         </div>
       </div>
-      <div v-if="total > pageSize" class="rb-pager">
+      <div class="rb-pager">
         <el-pagination
-          layout="total, prev, pager, next"
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
           :total="total"
-          :page-size="pageSize"
-          :current-page="page"
+          layout="total, sizes, prev, pager, next"
+          @size-change="changePage(1)"
           @current-change="changePage"
         />
       </div>

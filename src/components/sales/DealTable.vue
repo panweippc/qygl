@@ -16,6 +16,9 @@
         <el-select v-model="filter.payment_status" placeholder="回款状态" clearable style="width:130px">
           <el-option v-for="s in PAYMENT_STATUS_OPTIONS" :key="s.value" :label="s.label" :value="s.value" />
         </el-select>
+        <el-select v-model="visitMonthModel" placeholder="拜访月份：全部" clearable style="width:170px">
+          <el-option v-for="m in visitMonths" :key="m" :label="monthLabel(m)" :value="m" />
+        </el-select>
         <el-button type="primary" @click="load">查询</el-button>
         <el-button @click="resetFilter">重置</el-button>
       </div>
@@ -35,9 +38,13 @@
             <el-button link size="small" @click.stop="emit('customer-click', row.customer_name)">{{ row.customer_name }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column prop="partner" label="合作伙伴" min-width="140" :resizable="true" show-overflow-tooltip />
-        <el-table-column prop="sales_type" label="销售类型" width="100" />
-        <el-table-column prop="revenue_type" label="代理类型" width="100" />
+        <el-table-column label="拜访记录" width="90" class-name="cell-visit">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click.stop="onVisitClick(row)">{{ Number(row.visit_count || 0) }} 条</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column prop="contact" label="联系人" width="100" show-overflow-tooltip />
+        <el-table-column prop="phone" label="电话" width="120" show-overflow-tooltip />
         <el-table-column prop="sales_status" label="销售状态" width="100" />
         <el-table-column prop="report_date" label="申报日期" width="110" />
         <el-table-column prop="product_type" label="产品类型" min-width="120" show-overflow-tooltip />
@@ -70,15 +77,8 @@
           </template>
         </el-table-column>
         <el-table-column prop="report_month" label="申报月份" width="100" />
-        <el-table-column prop="contact" label="联系人" width="110" />
-        <el-table-column prop="phone" label="电话" width="130" />
         <el-table-column prop="site_count" label="站点数" width="80" />
         <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-        <el-table-column label="拜访记录" width="90">
-          <template #default="{ row }">
-            <el-button link type="primary" size="small" @click.stop="emit('open-visit-records', row.customer_name)">{{ Number(row.visit_count || 0) }} 条</el-button>
-          </template>
-        </el-table-column>
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <div class="op-cell">
@@ -104,12 +104,12 @@
       @size-change="onSizeChange"
     />
 
-    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑成交用户' : '新增成交用户'" width="620px" align-center destroy-on-close @opened="onEditOpened">
+    <el-dialog v-model="editVisible" :title="editForm.id ? '编辑成交用户' : '新增成交用户'" width="1000px" align-center destroy-on-close @opened="onEditOpened">
       <div class="dialog-body">
         <el-alert v-if="showFillHint" class="fill-hint" type="warning" :closable="false" show-icon
           :title="funnelRef ? '该记录由漏斗自动迁入，金额字段尚未补齐' : '该记录的成交金额字段尚未补齐'"
           :description="`请核对并补充：${missingLabels}${funnelRef ? '。下方灰色文字是漏斗侧的预计值，仅供参考，请勿直接照抄为实际金额' : ''}。`" />
-        <el-form :model="editForm" label-width="120px">
+        <el-form :model="editForm" label-width="120px" class="two-col-form">
           <el-form-item label="owner"><el-input v-model="editForm.owner" /></el-form-item>
           <el-form-item label="销售类型">
             <el-select v-model="editForm.sales_type" placeholder="请选择" style="width:100%">
@@ -187,9 +187,19 @@ import DiffDialog from './DiffDialog.vue'
 import TransferDialog from './TransferDialog.vue'
 import DealDetailDialog from './DealDetailDialog.vue'
 import { SALES_TYPE_OPTIONS, REVENUE_TYPE_OPTIONS, SALES_STATUS_BY_TYPE } from './salesConstants'
+import { useSalesRowHighlight } from './useSalesRowHighlight'
+import './salesRowHighlight.css'
 
-const props = defineProps<{ perm: any }>()
-const emit = defineEmits(['customer-click', 'refresh-stats', 'open-visit-records', 'view-detail'])
+const props = defineProps<{ perm: any, visitMonth?: string, visitMonths?: string[] }>()
+const emit = defineEmits(['customer-click', 'refresh-stats', 'open-visit-records', 'view-detail', 'update:visitMonth'])
+const { rowCls: hlRowCls, markSeen } = useSalesRowHighlight('deal', () => { list.value = [...list.value] })
+const visitMonthModel = computed({
+  get: () => props.visitMonth || '',
+  set: (v: string) => emit('update:visitMonth', v)
+})
+const monthLabel = (m: string) => { const [y, mm] = String(m).split('-'); return `${y}年${Number(mm)}月` }
+watch(() => props.visitMonth, () => { page.value = 1; load() })
+const onVisitClick = (row: any) => { markSeen(row); emit('open-visit-records', row.customer_name, props.visitMonth || '') }
 const dealStatusOptions = computed(() => SALES_STATUS_BY_TYPE.deal || [])
 const PAYMENT_STATUS_OPTIONS = [
   { label: '未回款', value: 'unreceived' },
@@ -268,7 +278,7 @@ function payTag(s: string): string {
   return ({ norevenue: 'info', full: 'success', partial: 'warning', unreceived: 'danger' } as Record<string, string>)[s] || 'info'
 }
 function rowCls({ row }: any): string {
-  return row.is_overdue ? 'overdue-row' : ''
+  return hlRowCls({ row }) || (row.is_overdue ? 'overdue-row' : '')
 }
 
 function pct(row: any): number {
@@ -288,6 +298,7 @@ function buildQuery(): string {
   if (filter.value.revenue_type) qs.set('revenue_type', filter.value.revenue_type)
   if (filter.value.sales_status) qs.set('sales_status', filter.value.sales_status)
   if (filter.value.payment_status) qs.set('payment_status', filter.value.payment_status)
+  if (props.visitMonth) qs.set('visitMonth', props.visitMonth)
   qs.set('page', String(page.value))
   qs.set('pageSize', String(pageSize.value))
   return qs.toString()
@@ -321,6 +332,7 @@ async function exportExcel() {
 }
 function openEdit(row?: any, focus = false) {
   if (focus && !props.perm.canWrite) { ElMessage.warning('当前账号无编辑权限，请联系负责人补录'); return }
+  if (row) markSeen(row)
   editForm.value = row ? { ...emptyForm(), ...row } : emptyForm()
   if (focus) focusPending.value = true
   editVisible.value = true
@@ -373,7 +385,7 @@ async function remove(row: any) {
     else ElMessage.error(json.message || '删除失败')
   } catch {}
 }
-function openVersions(row: any) { diffRow.value = row; diffRecordId.value = row.id; diffVisible.value = true }
+function openVersions(row: any) { markSeen(row); diffRow.value = row; diffRecordId.value = row.id; diffVisible.value = true }
 // 版本弹窗里的「去补录」：关版本、直接打开编辑并聚焦缺失字段
 function onGoFill() {
   diffVisible.value = false
@@ -381,7 +393,7 @@ function onGoFill() {
 }
 function openTransfer(row: any) { transferRow.value = row; transferVisible.value = true }
 function onTransferDone() { load() }
-function openDetail(row: any) { dealDetailRow.value = row; dealDetailVisible.value = true }
+function openDetail(row: any) { markSeen(row); dealDetailRow.value = row; dealDetailVisible.value = true }
 function onImportSuccess() { load(); emit('refresh-stats') }
 onMounted(load)
 defineExpose({ load })
@@ -410,4 +422,6 @@ defineExpose({ load })
 .ft-table-wrapper :deep(.overdue-row:hover > td) { background: #fde2e2 !important; }
 .op-cell { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
 .op-cell :deep(.el-button) { padding: 0 4px; margin-left: 0 !important; margin-right: 0; }
+.two-col-form { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.two-col-form :deep(.fill-hint) { grid-column: 1 / -1; }
 </style>

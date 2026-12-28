@@ -32,8 +32,8 @@
         </div>
         <button class="notif-close" @click.stop="deleteNotif(item.id)">✕</button>
       </div>
-      <div class="pagination-bar" v-if="total > pageSize">
-        <el-pagination layout="prev, pager, next" :total="total" :page-size="pageSize" v-model:current-page="currentPage" background small />
+      <div class="pagination-bar">
+        <el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, sizes, prev, pager, next" />
       </div>
     </div>
     </div>
@@ -97,15 +97,15 @@ function resolveJumpRoute(item) {
 
 const loading = computed(() => ns.loading)
 const currentPage = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
 const activeTab = ref('all')
 const unreadCount = computed(() => ns.unreadCount)
 const total = computed(() => activeTab.value === 'unread' ? ns.unreadCount : ns.list.length)
 
 const filteredList = computed(() => {
   const base = activeTab.value === 'unread' ? ns.list.filter((n: any) => !n.isRead) : ns.list
-  const start = (currentPage.value - 1) * pageSize
-  return base.slice(start, start + pageSize)
+  const start = (currentPage.value - 1) * pageSize.value
+  return base.slice(start, start + pageSize.value)
 })
 
 // 切换标签时回到第一页，避免停留在越界页

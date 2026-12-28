@@ -42,8 +42,8 @@
         </div>
       </div>
 
-      <div class="pagination-bar" v-if="totalArticles > pageSize">
-        <el-pagination layout="total, prev, pager, next" :total="totalArticles" :page-size="pageSize" v-model:current-page="currentPage" @current-change="fetchArticles" background small />
+      <div class="pagination-bar">
+        <el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="totalArticles" layout="total, sizes, prev, pager, next" @size-change="onSizeChange" @current-change="fetchArticles" />
       </div>
     </div>
 
@@ -237,7 +237,8 @@ const unifiedCategories = ref<{ id: number; name: string }[]>([])
 const articles = ref<any[]>([])
 const totalArticles = ref(0)
 const currentPage = ref(1)
-const pageSize = 15
+const pageSize = ref(15)
+const onSizeChange = () => { currentPage.value = 1; fetchArticles() }
 const keyword = ref('')
 const userList = ref<{ id: number; name: string }[]>([])
 const roleList = ref<{ id: number; name: string }[]>([])
@@ -311,7 +312,7 @@ const selectableUnifiedCategories = computed(() => {
 const fetchArticles = async () => {
   loading.value = true
   try {
-    const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize), username: getUsername() })
+    const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize.value), username: getUsername() })
     if (props.all) { /* 全部视图：不过滤分类 */ }
     else if (props.categoryId === null) params.set('uncategorized', '1')
     else params.set('resourceCategoryId', String(props.categoryId))

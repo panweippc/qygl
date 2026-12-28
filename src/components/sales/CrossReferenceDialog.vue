@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" :title="`客户联查：${customer}`" width="800px" top="5vh" destroy-on-close>
+  <el-dialog v-model="visible" :title="`客户联查：${customer}`" width="1180px" top="5vh" destroy-on-close>
     <el-alert v-if="!customer" title="未指定客户" type="warning" :closable="false" />
     <div v-else v-loading="loading" class="cr-body">
       <el-empty v-if="isEmpty" description="未找到该客户在其他表中的记录" />

@@ -100,8 +100,8 @@
       </el-table-column>
     </el-table>
 
-    <div v-if="total > pageSize" class="pagination-wrap">
-      <el-pagination v-model:current-page="currentPage" :page-size="pageSize" :total="total" layout="prev, pager, next" @current-change="loadCustomers" />
+    <div class="pagination-wrap">
+      <el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize" :page-sizes="[10, 20, 50, 100]" :total="total" layout="total, sizes, prev, pager, next" @size-change="onSizeChange" @current-change="loadCustomers" />
     </div>
 
     <el-dialog v-model="showForm" :title="editingId ? '编辑客户' : '新增客户'" width="540px" :close-on-click-modal="false">
@@ -195,7 +195,7 @@
                 <span v-else>—</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100">
+            <el-table-column label="操作" width="100" fixed="right">
               <template #default>
                 <el-button type="primary" link size="small" @click="goFunnel">查看</el-button>
               </template>
@@ -274,7 +274,8 @@ const savingActivity = ref(false)
 const customers = ref<any[]>([])
 const total = ref(0)
 const currentPage = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
+const onSizeChange = () => { currentPage.value = 1; loadCustomers() }
 const route = useRoute()
 const searchQuery = ref('')
 const tagFilter = ref('')
@@ -343,7 +344,7 @@ const isOverdue = (d: string) => {
 }
 
 const buildParams = () => {
-  const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize) })
+  const params = new URLSearchParams({ page: String(currentPage.value), pageSize: String(pageSize.value) })
   if (searchQuery.value.trim()) params.set('keyword', searchQuery.value.trim())
   if (tagFilter.value) params.set('tag', tagFilter.value)
   if (poolFilter.value === 'mine') { params.set('pool', 'private'); params.set('owner', currentUser) }

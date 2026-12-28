@@ -117,7 +117,7 @@ const TABLE_META = {
 // 关键：客户名单被改过后，历史拜访记录仍挂在旧名下，按「当前名字精确匹配」会把 1 条显示成 0 条。
 // 这里按 visit_customer_aliases 的连通分量展开等价名一起统计；有 customer_id 时优先按标识关联，
 // 名称集合作为兜底，二者取并集去重（不会重复计数）。只做查询，绝不改动拜访记录数据。
-async function attachVisitCounts(pool, rows) {
+async function attachVisitCounts(pool, rows, visitMonth) {
   if (!rows || !rows.length) return rows || [];
   const nameMap = await resolveVisitNamesBatch(pool, rows.map(r => r.customer_name));
   const allNames = [...new Set([...nameMap.values()].flat())];
@@ -126,10 +126,13 @@ async function attachVisitCounts(pool, rows) {
   const idCond = customerIds.length
     ? ` OR customer_id IN (${customerIds.map(() => '?').join(',')})`
     : '';
+  // 拜访月份过滤（格式 YYYY-MM）：列表「拜访记录 N 条」与弹窗按月口径一致
+  const monthCond = visitMonth ? ' AND LEFT(visitDate, 7) = ?' : '';
+  const monthParams = visitMonth ? [visitMonth] : [];
   const [counts] = await pool.execute(
     `SELECT id, TRIM(customerName) AS name, customer_id, is_deleted FROM visit_records
-     WHERE (${cond.sql}${idCond}) AND is_deleted = 0`,
-    [...cond.params, ...customerIds]
+     WHERE (${cond.sql}${idCond}) AND is_deleted = 0${monthCond}`,
+    [...cond.params, ...customerIds, ...monthParams]
   );
   const byName = new Map();
   for (const c of counts) byName.set(String(c.name).trim(), (byName.get(String(c.name).trim()) || 0) + 1);
@@ -1089,7 +1092,7 @@ router.get('/sales-four-tables/:type', requireSalesView, async (req, res) => {
   if (!meta && type !== 'project') return res.status(400).json({ success: false, message: '未知表类型' });
   try {
     await ensureSchema(pool);
-    const { month, owner, keyword, sales_type, revenue_type, sales_status, payment_status, page = 1, pageSize = 20 } = req.query;
+    const { month, visitMonth, owner, keyword, sales_type, revenue_type, sales_status, payment_status, page = 1, pageSize = 20 } = req.query;
     const table = meta ? meta.table : 'sales_project_analysis';
     const conditions = [];
     const params = [];
@@ -1131,7 +1134,7 @@ router.get('/sales-four-tables/:type', requireSalesView, async (req, res) => {
       params
     );
     // 拜访条数改由等价名集合 + 客户标识统计，避免改客户名单后「1 条」变「0 条」
-    await attachVisitCounts(pool, rows);
+    await attachVisitCounts(pool, rows, visitMonth);
     res.json({ success: true, data: { list: rows, total, page: parseInt(page), pageSize: parseInt(pageSize) } });
   } catch (error) {
     console.error('查询销售四表失败:', error);

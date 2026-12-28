@@ -33,21 +33,21 @@
 
     <el-tabs v-model="activeTab" class="sft-tabs" @tab-change="onTabChange">
       <el-tab-pane label="意向漏斗" name="intention">
-        <FunnelTable ref="intentionRef" type="intention" title="意向漏斗" :perm="perm" @customer-click="openCrossRef" @progress-jump="onProgressJump" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
+        <FunnelTable ref="intentionRef" type="intention" title="意向漏斗" :perm="perm" :visit-month="visitMonth" :visit-months="visitMonths" @update:visit-month="onVisitMonthChanged" @customer-click="openCrossRef" @progress-jump="onProgressJump" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
       </el-tab-pane>
       <el-tab-pane label="重点漏斗" name="key">
-        <FunnelTable ref="keyRef" type="key" title="重点漏斗" :perm="perm" @customer-click="openCrossRef" @progress-jump="onProgressJump" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
+        <FunnelTable ref="keyRef" type="key" title="重点漏斗" :perm="perm" :visit-month="visitMonth" :visit-months="visitMonths" @update:visit-month="onVisitMonthChanged" @customer-click="openCrossRef" @progress-jump="onProgressJump" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
       </el-tab-pane>
       <el-tab-pane label="成交用户" name="deal">
-        <DealTable ref="dealRef" :perm="perm" @customer-click="openCrossRef" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
+        <DealTable ref="dealRef" :perm="perm" :visit-month="visitMonth" :visit-months="visitMonths" @update:visit-month="onVisitMonthChanged" @customer-click="openCrossRef" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
       </el-tab-pane>
       <el-tab-pane label="大项目进展" name="project">
-        <ProjectTable ref="projectRef" :perm="perm" @customer-click="openCrossRef" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
+        <ProjectTable ref="projectRef" :perm="perm" :visit-month="visitMonth" :visit-months="visitMonths" @update:visit-month="onVisitMonthChanged" @customer-click="openCrossRef" @refresh-stats="onDataChanged" @open-visit-records="openVisitRecords" />
       </el-tab-pane>
     </el-tabs>
 
     <CrossReferenceDialog v-model="crossVisible" :customer="crossCustomer" @jump="onCrossJump" />
-    <VisitRecordsDialog v-model="visitRecordsVisible" :customer-name="visitCustomer" :can-write="perm.canWrite" @changed="onDataChanged" />
+    <VisitRecordsDialog v-model="visitRecordsVisible" :customer-name="visitCustomer" :visit-month="visitRecordsMonth" :can-write="perm.canWrite" @changed="onDataChanged" />
     <TransferDialog v-model="batchTransferVisible" mode="batch" @done="onBatchTransferDone" />
 
     <el-dialog v-model="cleanupVisible" title="清理版本快照" width="480px">
@@ -161,6 +161,16 @@ const dealRef = ref<any>(null)
 const projectRef = ref<any>(null)
 const visitRecordsVisible = ref(false)
 const visitCustomer = ref('')
+const visitMonth = ref('')
+const visitRecordsMonth = ref('')
+const visitMonths = ref<string[]>([])
+async function loadVisitMonths() {
+  try {
+    const json = await salesFetchJSON('/api/visit-records/months')
+    if (json.success) visitMonths.value = (json.data || []).map(String)
+  } catch {}
+}
+function onVisitMonthChanged(v: string) { visitMonth.value = v }
 const batchTransferVisible = ref(false)
 const moreVisible = ref(false)
 function openMoreCleanup() { moreVisible.value = false; openCleanup() }
@@ -233,8 +243,9 @@ async function submitCleanup() {
   }
 }
 
-function openVisitRecords(name: string) {
+function openVisitRecords(name: string, month = '') {
   visitCustomer.value = name
+  visitRecordsMonth.value = month || visitMonth.value
   visitRecordsVisible.value = true
 }
 
@@ -347,6 +358,7 @@ useRestoreRefresh(() => onDataChanged())
 
 onMounted(() => {
   loadPerm()
+  loadVisitMonths()
   window.addEventListener('open-sales-logs', onOpenSalesLogs as EventListener)
 })
 onUnmounted(() => window.removeEventListener('open-sales-logs', onOpenSalesLogs as EventListener))

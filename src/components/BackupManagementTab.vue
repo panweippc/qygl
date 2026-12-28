@@ -23,7 +23,7 @@
             {{ formatTime(row.createdAt) }}
           </template>
         </el-table-column>
-        <el-table-column v-if="isAdmin" label="操作" width="380" align="center">
+        <el-table-column v-if="isAdmin" label="操作" width="380" align="center" fixed="right">
           <template #default="{ row }">
             <div class="op-btns">
               <el-button size="small" @click="handleDownload(row)">下载SQL</el-button>

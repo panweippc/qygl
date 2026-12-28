@@ -112,17 +112,17 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="开始日期" width="100">
+        <el-table-column label="开始日期" width="120" class-name="nowrap-cell">
           <template #default="{ row }">
             {{ formatDate(row.startDate, false) }}
           </template>
         </el-table-column>
-        <el-table-column label="结束日期" width="100">
+        <el-table-column label="结束日期" width="120" class-name="nowrap-cell">
           <template #default="{ row }">
             {{ formatDate(row.endDate, false) }}
           </template>
         </el-table-column>
-        <el-table-column prop="days" label="天数" width="100">
+        <el-table-column prop="days" label="天数" width="110" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="days-badge">{{ formatDays(row.days, row.halfDayPeriod) }}</span>
           </template>
@@ -157,7 +157,7 @@
             {{ row.approver || '-' }}
           </template>
         </el-table-column>
-        <el-table-column label="提交时间" width="100">
+        <el-table-column label="提交时间" width="120" class-name="nowrap-cell">
           <template #default="{ row }">
             {{ formatDate(row.submitDate, false) }}
           </template>
@@ -176,7 +176,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" align="center" header-align="center">
+        <el-table-column label="操作" width="260" align="center" header-align="center" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <!-- 知会行：处理/已处理 + 知会详情，不复用审批/下发按钮 -->
@@ -1104,7 +1104,9 @@ defineExpose({ fetchData })
   border-radius: 4px;
   font-size: 0.85rem;
   font-weight: 500;
+  white-space: nowrap;
 }
+:deep(.nowrap-cell .cell) { white-space: nowrap; }
 .status-tag {
   display: inline-flex;
   align-items: center;

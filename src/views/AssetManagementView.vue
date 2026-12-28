@@ -167,7 +167,7 @@
 
             <div class="pagination">
               <el-pagination v-model:current-page="currentPage" v-model:page-size="pageSize"
-                :page-sizes="[10, 20, 50, 100]" layout="total, sizes, prev, pager, next, jumper"
+                :page-sizes="[10, 20, 50, 100]" layout="total, sizes, prev, pager, next"
                 :total="total" @size-change="handleSizeChange" @current-change="handleCurrentChange" />
             </div>
           </el-tab-pane>
