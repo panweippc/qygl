@@ -86,7 +86,8 @@ pipeline {
         dir("${PROJECT_DIR}") {
           bat "git fetch origin ${GIT_BRANCH}"
           // 同步标签：否则部署机仓库缺新 tag，git describe 停在旧基线，登录页版本号不同步（v1.2.80）
-          bat "git fetch origin --tags"
+          // 加 --force：覆盖标签注解并强推后，部署机本地同名旧标签对象不同会导致默认 fetch 被 rejected 卡住阶段1（v1.2.139）
+          bat "git fetch origin --tags --force"
           script {
             // 只抽取 40 位 SHA，排除 cmd 回显的命令文本，否则比较永远不相等 → 每次都误判为"有更新"
             def rawLocal  = bat(returnStdout: true, script: "git rev-parse ${GIT_BRANCH}").trim()
