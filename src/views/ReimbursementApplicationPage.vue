@@ -145,13 +145,14 @@
               </el-row>
 
               <el-row :gutter="20" v-if="segment.durationType === 'custom'">
-                <el-col :span="12">
-                  <el-form-item label="最后半天">
-                    <el-radio-group v-model="segment.endHalfPeriod" @change="calcSegmentDays(segment)">
-                      <el-radio label="">整天结束</el-radio>
-                      <el-radio label="上午">最后半天（上午）</el-radio>
-                      <el-radio label="下午">最后半天（下午）</el-radio>
-                    </el-radio-group>
+                <el-col :span="24">
+                  <el-form-item label="半天日期">
+                    <HalfDayDateSelector
+                      v-model="segment.halfDayDates"
+                      :start-date="toISODate(segment.departureDate)"
+                      :end-date="toISODate(segment.arrivalDate)"
+                      @change="calcSegmentDays(segment)"
+                    />
                   </el-form-item>
                 </el-col>
               </el-row>
@@ -397,6 +398,9 @@ import { ElMessage } from 'element-plus'
 import { User, UserFilled, CircleCheck } from '@element-plus/icons-vue'
 import { addReimbursement, getEmployees, uploadAttachmentFiles, getReimbursements, resubmitReimbursement } from '../services/api'
 import { REIMBURSEMENT_FEE_TYPE_GROUPS, REIMBURSEMENT_OTHER_FEE_TYPE } from '../utils/oaWorkflowUtils'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
+import HalfDayDateSelector from '../components/HalfDayDateSelector.vue'
+import { calcDaysWithHalf, lastHalfPeriod, serializeHalfDates, parseHalfDates, fromLegacyHalfPeriod, toISODate } from '../utils/halfDayDates'
 
 const router = useRouter()
 const route = useRoute()
@@ -419,7 +423,7 @@ const createSegment = () => ({
   departureLocation: '',
   durationType: 'fullDay',
   halfDayPeriod: '',
-  endHalfPeriod: '',
+  halfDayDates: [] as any[],
   arrivalDate: '',
   arrivalLocation: '',
   transport: '',
@@ -480,17 +484,18 @@ const rules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
   detail: {
     directAmount: [
+      amountRule('报销金额', { min: 0 }),
       {
         validator: (_rule: any, value: any, cb: any) => {
           if (!isTravelType.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
           else cb()
         },
-        trigger: 'blur'
+        trigger: ['blur', 'change']
       }
     ]
   },
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
-  reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
+  reason: [{ required: true, message: '请输入报销事由', trigger: ['blur', 'change'] }, cnTextRule('报销事由', { max: 500 })],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
   supplementaryReason: [
     {
@@ -498,8 +503,9 @@ const rules = {
         if (form.isSupplementary && !String(value || '').trim()) cb(new Error('开启补录时必须填写补录说明'))
         else cb()
       },
-      trigger: 'blur'
-    }
+      trigger: ['blur', 'change']
+    },
+    cnTextRule('补录说明', { max: 500 })
   ]
 }
 
@@ -511,17 +517,14 @@ const calcSegmentDays = (segment: any) => {
     segment.arrivalDate = segment.departureDate
     segment.days = segment.departureDate ? 1 : 0
   } else if (segment.departureDate && segment.arrivalDate) {
-    const start = new Date(segment.departureDate)
-    const end = new Date(segment.arrivalDate)
-    let days = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    // 自定义时段支持"X天半"：最后半天扣 0.5 天
-    if (segment.endHalfPeriod) days -= 0.5
-    segment.days = days > 0 ? days : 0
+    segment.days = calcDaysWithHalf(toISODate(segment.departureDate), toISODate(segment.arrivalDate), segment.halfDayDates)
   } else {
     segment.days = 0
   }
   if (segment.durationType !== 'halfDay') segment.halfDayPeriod = ''
-  if (segment.durationType !== 'custom') segment.endHalfPeriod = ''
+  if (segment.durationType !== 'custom') segment.halfDayDates = []
+  // 兼容旧 halfDayPeriod（X天半·上午/下午）展示，取最后一个半天时段
+  if (segment.durationType === 'custom') segment.halfDayPeriod = lastHalfPeriod(segment.halfDayDates)
   segment.allowanceAmount = Math.round(segment.days * (Number(segment.allowanceStandard) || 0) * 100) / 100
 }
 
@@ -591,8 +594,16 @@ const loadForEdit = async () => {
           if (key === 'detail') continue
           if (camel[key] !== undefined && camel[key] !== null) form[key] = camel[key]
         }
-        // 审批人：下拉框 value 为员工姓名（emp.name），接口返回姓名字符串，直接回填姓名
-        if (rec.approver) form.approver = rec.approver
+        // 审批人：下拉框 value 为员工姓名（emp.name）；兼容历史脏数据把 approver 存成员工数字 id，按 id 反查姓名
+        if (rec.approver) {
+          const rawApprover = String(rec.approver).trim()
+          if (/^\d+$/.test(rawApprover)) {
+            const emp = approverOptions.value.find((o: any) => String(o.id) === rawApprover)
+            form.approver = emp ? emp.name : rawApprover
+          } else {
+            form.approver = rawApprover
+          }
+        }
         returnReason.value = rec.return_reason || ''
         // 补录开关需为布尔值，数据库返回 0/1
         form.isSupplementary = !!Number(rec.is_supplementary || 0)
@@ -604,7 +615,14 @@ const loadForEdit = async () => {
           if (detailObj && typeof detailObj === 'object') {
             Object.assign(form.detail, detailObj)
             if (Array.isArray(form.detail.segments)) {
-              form.detail.segments.forEach(normalizeOtherFees)
+              form.detail.segments.forEach((seg: any) => {
+                normalizeOtherFees(seg)
+                // 半天日期多选回填：优先 halfDayDates，兼容旧版 endHalfPeriod
+                seg.halfDayDates = parseHalfDates(seg.halfDayDates)
+                if (!seg.halfDayDates.length && seg.endHalfPeriod) {
+                  seg.halfDayDates = fromLegacyHalfPeriod(toISODate(seg.arrivalDate), seg.endHalfPeriod)
+                }
+              })
             }
           }
         } catch {}

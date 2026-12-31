@@ -6,9 +6,12 @@ import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { nextApplicationCode } from '../utils/applicationCode.js';
+import { check, firstError } from '../utils/validate.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { normalizeApproverName, normalizePersonName } from '../utils/approverName.js';
 
-// ---- 招待费数据访问控制：申请人本人 + 财务/总经理 可见 ----
+// ---- 招待费数据访问控制：申请人本人 + 财务/总经理 可见（统一走角色能力表） ----
+import { hasCapability } from '../utils/roleCapabilities.js';
 const FINANCE_ROLES = ['财务总监', '财务经理', '总经理', '系统管理员'];
 
 // 获取当前登录用户真实姓名（处理 emp_姓名_id 前缀）
@@ -35,7 +38,7 @@ const isFinanceManager = async (req) => {
     if (emp.length === 0) return false;
     const roleName = emp[0].roleName || '';
     const position = String(emp[0].position || '');
-    if (FINANCE_ROLES.includes(roleName) || /总经理/.test(position)) return true;
+    if (hasCapability('manageFinance', roleName, name, position)) return true;
     return false;
   } catch (e) {
     return false;
@@ -51,7 +54,11 @@ router.get('/entertainment-expenses', async (req, res) => {
       return res.json({ success: true, data: records });
     }
     const name = getRealName(req);
-    const [records] = await pool.execute('SELECT * FROM entertainment_expenses WHERE applicant = ? AND (is_deleted = 0 OR is_deleted IS NULL) ORDER BY createdAt DESC', [name]);
+    // 兼容历史脏数据：approver 存成员工数字 id 时也视为指派给自己审批
+    const [empRows] = await pool.execute('SELECT id FROM employees WHERE name = ?', [name]);
+    const empId = empRows?.[0]?.id != null ? String(empRows[0].id) : '';
+    // 非财务/管理角色：申请人本人 + 指派给自己审批的单据均可查看（待我审批能在审批中心看到并审批）
+    const [records] = await pool.execute('SELECT * FROM entertainment_expenses WHERE (applicant = ? OR approver = ? OR approver = ?) AND (is_deleted = 0 OR is_deleted IS NULL) ORDER BY createdAt DESC', [name, name, empId]);
     res.json({ success: true, data: records });
   } catch (error) {
     console.error('获取业务招待费记录失败:', error);
@@ -68,7 +75,8 @@ router.post('/entertainment-expenses/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM entertainment_expenses WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '招待费记录不存在' });
-    if (rec.applicant !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.applicant);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }
@@ -162,7 +170,10 @@ router.get('/entertainment-expenses/:id', async (req, res) => {
     }
     const isManager = await isFinanceManager(req);
     const name = getRealName(req);
-    if (!isManager && records[0].applicant !== name) {
+    const approverName = records[0].approver ? await normalizeApproverName(pool, records[0].approver) : '';
+    const isApplicant = records[0].applicant === name;
+    const isApprover = approverName === name;
+    if (!isManager && !isApplicant && !isApprover) {
       return res.status(403).json({ success: false, message: '无权限查看该招待费记录' });
     }
     res.json({ success: true, data: records[0] });
@@ -178,9 +189,18 @@ router.post('/entertainment-expenses', async (req, res) => {
   if (!applicant) {
     return res.status(401).json({ success: false, message: '未登录' });
   }
-  if (!expenseType) {
-    return res.status(400).json({ success: false, message: '招待类型不能为空' });
-  }
+if (!expenseType) {
+return res.status(400).json({ success: false, message: '招待类型不能为空' });
+}
+const vErr = firstError(
+check.cnText(guestName, '招待对象', { required: false, min: 2, max: 100 }),
+check.cnText(guestUnit, '招待单位', { required: false, min: 2, max: 100 }),
+check.cnText(location, '招待地点', { required: false, min: 2, max: 100 }),
+check.cnText(purpose, '招待事由', { required: false, min: 2, max: 500 }),
+check.amount(expenseAmount, '招待费用', { required: false, min: 0 }),
+check.cnText(supplementaryReason, '补录说明', { required: false, min: 2, max: 500 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
   // 事后补录：开启时补录说明必填，保证审计可追溯
   const supp = isSupplementary === true || isSupplementary === 1 || isSupplementary === '1';
   if (supp && !supplementaryReason) {

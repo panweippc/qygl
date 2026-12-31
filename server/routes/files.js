@@ -4,10 +4,18 @@ import { requireRole, requireOwnerOrRole, isBuiltinAdmin } from '../middleware/a
 import { getResourceIdentity, getCategoryCreator, canManageCategoryContent } from '../utils/resourcePerm.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
 import { verifyPassword } from '../utils/security.js';
+import { CAPABILITY_ROLES } from '../utils/roleCapabilities.js';
 const router = express.Router();
 
-// 分类删除权限白名单：与知识库/资料中心保持一致（创建人本人或以下角色可删）
-const CATEGORY_MANAGER_ROLES = ['系统管理员', '总经理', '技术部经理', '销售部经理', '财务总监'];
+// 本地时间格式（与 MySQL NOW() / audit.js nowStr 一致，避免 toISOString 落 UTC 少 8 小时）
+const nowLocalStr = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+// 分类删除权限白名单：统一走角色能力表（创建人本人或分类管理角色可删）
+const CATEGORY_MANAGER_ROLES = CAPABILITY_ROLES.manageCategory;
 
 // 取分类创建人（供 requireOwnerOrRole 比对）
 const getCategoryOwner = async (pool, req) => {
@@ -49,7 +57,7 @@ router.post('/file-categories', requireRole(), async (req, res) => {
     }
     const [result] = await pool.execute(
       'INSERT INTO file_categories (name, description, owner, createdBy, is_shared, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
-      [String(name).trim(), description || '', owner || createdBy, createdBy, is_shared ? 1 : 0, new Date().toISOString().replace('T', ' ').replace('Z', '')]
+      [String(name).trim(), description || '', owner || createdBy, createdBy, is_shared ? 1 : 0, nowLocalStr()]
     );
     await createOperationLog(pool, {
       username,
@@ -219,7 +227,7 @@ router.post('/files', async (req, res) => {
     }
     const [result] = await pool.execute(
       'INSERT INTO files (name, size, type, url, uploaderId, categoryId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [name, size, type, url, uploaderId, categoryId || null, new Date().toISOString().replace('T', ' ').replace('Z', '')]
+      [name, size, type, url, uploaderId, categoryId || null, nowLocalStr()]
     );
     await createOperationLog(pool, {
       userId: uploaderId,

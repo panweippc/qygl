@@ -85,11 +85,11 @@ router.post('/monthly-reports', async (req, res) => {
   // 安全加固：月报归属用户一律从 JWT token 解析，忽略请求体 userId，防伪造
   const userId = req.user?.id || req.body.userId;
   // 输入校验
-  const vErr = firstError(
-    check.str(title, '标题', { max: 200 }),
-    check.strOptional(content, '内容', 20000),
-    check.strOptional(plan, '计划', 20000)
-  );
+const vErr = firstError(
+check.cnText(title, '标题', { min: 2, max: 200 }),
+check.strOptional(content, '内容', 20000),
+check.strOptional(plan, '计划', 20000)
+);
   if (vErr) {
     return res.status(400).json({ success: false, message: vErr });
   }
@@ -170,14 +170,14 @@ router.post('/monthly-reports', async (req, res) => {
 
 router.put('/monthly-reports/:id', async (req, res) => {
   const { id } = req.params;
-  const { title, content, plan, files, date, status } = req.body;
+  // 标题由报告类型与周期自动生成（工作月报/年中总结/年终总结三类均不支持修改），忽略请求体传入的 title
+  const { content, plan, files, date, status } = req.body;
   // 取消月报编辑鉴权：允许任意已登录用户编辑（按需求放开）
   // 输入校验
-  const vErr = firstError(
-    check.strOptional(title, '标题', 200),
-    check.strOptional(content, '内容', 20000),
-    check.strOptional(plan, '计划', 20000)
-  );
+const vErr = firstError(
+check.strOptional(content, '内容', 20000),
+check.strOptional(plan, '计划', 20000)
+);
   if (vErr) {
     return res.status(400).json({ success: false, message: vErr });
   }
@@ -187,27 +187,28 @@ router.put('/monthly-reports/:id', async (req, res) => {
     const beforeValue = await getRecordBefore(pool, 'weeklyReports', id, { title: 1, content: 1, plan: 1 });
     const filesJson = files ? JSON.stringify(files) : null;
     const reportStatus = ['draft', 'submitted'].includes(status) ? status : 'submitted';
-    const [oldRows] = await pool.execute('SELECT status FROM weeklyReports WHERE id = ?', [id]);
+    const [oldRows] = await pool.execute('SELECT status, title FROM weeklyReports WHERE id = ?', [id]);
     const beforeStatus = oldRows[0] ? (oldRows[0].status || 'draft') : 'draft';
+    const finalTitle = oldRows[0] ? oldRows[0].title : '';
     await pool.execute(
       'UPDATE weeklyReports SET title = ?, content = ?, plan = ?, files = ?, date = ?, status = ? WHERE id = ?',
-      [title, content, plan || '', filesJson, date || null, reportStatus, id]
+      [finalTitle, content, plan || '', filesJson, date || null, reportStatus, id]
     );
     await createOperationLog(pool, {
       username: getOperator(req),
       action: 'update',
       module: 'monthly_report',
       targetId: id,
-      targetName: `月报: ${title}`,
-      detail: `更新月报: ${title} (${STATUS_TEXT[beforeStatus]}→${STATUS_TEXT[reportStatus]}) (ID: ${id})`
+      targetName: `月报: ${finalTitle}`,
+      detail: `更新月报: ${finalTitle} (${STATUS_TEXT[beforeStatus]}→${STATUS_TEXT[reportStatus]}) (ID: ${id})`
     });
     await logDataChange(pool, {
       module: 'monthly_report',
       username: getOperator(req),
       targetId: id,
-      targetName: `月报: ${title}`,
+      targetName: `月报: ${finalTitle}`,
       beforeValue,
-      afterValue: { title, content, plan: plan || '' },
+      afterValue: { title: finalTitle, content, plan: plan || '' },
       ipAddress: req.ip
     });
     res.json({ success: true, message: '月报更新成功' });

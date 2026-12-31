@@ -279,6 +279,7 @@ import { ElMessage } from 'element-plus';
 import { Plus, Delete, InfoFilled } from '@element-plus/icons-vue';
 import { createProjectApplication } from '@/services/workflow';
 import { getEmployees, uploadAttachmentFiles } from '@/services/api';
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const router = useRouter();
 const formRef = ref();
@@ -317,8 +318,8 @@ const form = reactive({
 
 const rules = {
   projectName: [
-    { required: true, message: '请输入协同事项名称', trigger: 'blur' },
-    { min: 2, max: 100, message: '长度在 2 到 100 个字符之间', trigger: 'blur' }
+    { required: true, message: '请输入协同事项名称', trigger: ['blur', 'change'] },
+    { min: 2, max: 100, message: '长度在 2 到 100 个字符之间', trigger: ['blur', 'change'] }, cnTextRule('协同事项名称', { max: 100 })
   ],
   projectType: [{ required: true, message: '请选择协作类型', trigger: 'change' }],
   priority: [{ required: true, message: '请选择优先级', trigger: 'change' }],

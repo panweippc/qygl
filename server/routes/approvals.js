@@ -850,8 +850,13 @@ router.get('/oa/all-my-applications/:userId', async (req, res) => {
     all.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
     // 可选分页（page/pageSize 查询参数）；未传或 pageSize<=0 时返回全部，保持兼容移动端
-    const page = parseInt(req.query.page) || 0;
-    const pageSize = parseInt(req.query.pageSize) || 0;
+    // 分页收敛：pageSize 上限 clamp 到 100，非法值回退 0（即返回全部），防超大页尺寸
+    const rawPage = parseInt(req.query.page, 10);
+    const rawPageSize = parseInt(req.query.pageSize, 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 0;
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize > 0
+      ? Math.min(rawPageSize, 100)
+      : 0;
     let result = all;
     if (page > 0 && pageSize > 0) {
       const start = (page - 1) * pageSize;

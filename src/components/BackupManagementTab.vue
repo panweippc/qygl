@@ -185,8 +185,33 @@ async function handleCreateBackup() {
   }
 }
 
+// 会话安全加固：token 仅经 Authorization 头传递，不拼进 URL（避免泄露到地址栏/浏览器历史/访问日志）
+async function downloadWithAuth(url: string, fallbackName: string) {
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token()}` } })
+    if (!res.ok) {
+      ElMessage.error('下载失败，请检查权限或稍后重试')
+      return
+    }
+    const blob = await res.blob()
+    const cd = res.headers.get('Content-Disposition') || ''
+    let fileName = fallbackName
+    const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+    if (m) { try { fileName = decodeURIComponent(m[1]) } catch { /* 保留默认名 */ } }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = fileName
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(a.href)
+  } catch {
+    ElMessage.error('下载失败，请稍后重试')
+  }
+}
+
 function handleDownload(row: BackupItem) {
-  window.open(`/api/backups/${encodeURIComponent(row.name)}/download?token=${token()}`, '_blank')
+  downloadWithAuth(`/api/backups/${encodeURIComponent(row.name)}/download`, row.name)
 }
 
 function handleDownloadFiles(row: BackupItem) {
@@ -194,7 +219,7 @@ function handleDownloadFiles(row: BackupItem) {
     ElMessage.info('该备份未包含附件包')
     return
   }
-  window.open(`/api/backups/${encodeURIComponent(row.name)}/files?token=${token()}`, '_blank')
+  downloadWithAuth(`/api/backups/${encodeURIComponent(row.name)}/files`, row.name + '-附件包')
 }
 
 function handleDelete(row: BackupItem) {

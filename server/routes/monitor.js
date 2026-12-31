@@ -6,6 +6,7 @@
 
 import express from 'express';
 import { getUserPrivilege } from '../utils/identity.js';
+import { assertOutbound } from '../utils/outboundGuard.js';
 
 const router = express.Router();
 
@@ -138,8 +139,11 @@ router.get('/monitor/health', requireAdminOrManager, async (req, res) => {
  * 方案A集成：代理获取监控服务状态
  */
 router.get('/monitor/uptime-kuma-status', requireAdminOrManager, async (req, res) => {
-  const monitorServiceUrl = process.env.MONITOR_SERVICE_URL || 'http://127.0.0.1:3001';
-  try {
+const monitorServiceUrl = process.env.MONITOR_SERVICE_URL || 'http://127.0.0.1:3001';
+if (!assertOutbound(monitorServiceUrl, '监控服务地址')) {
+  return res.status(403).json({ success: false, message: '监控服务地址不在白名单内' });
+}
+try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
     const resp = await fetch(`${monitorServiceUrl}/api/status-page/1`, {

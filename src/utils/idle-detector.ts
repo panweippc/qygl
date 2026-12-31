@@ -1,7 +1,7 @@
 /**
  * 会话空闲超时检测
  * 用户长时间无操作（鼠标/键盘/触摸）时，自动登出，防止公共电脑上他人使用。
- * 默认空闲阈值 30 分钟。
+ * 默认空闲阈值 24 小时（按用户要求放宽，兼顾长时间办公不中断）。
  */
 import { disconnectSocket } from '../services/socket'
 
@@ -9,7 +9,7 @@ let lastActivity = Date.now()
 let timer: number | null = null
 let enabled = false
 
-const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 分钟
+const DEFAULT_TIMEOUT = 24 * 60 * 60 * 1000 // 24 小时
 
 const onActivity = () => {
   lastActivity = Date.now()

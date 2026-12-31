@@ -9,6 +9,8 @@ import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
 import { ensureCustomerColumns, archiveCustomerById, LIFECYCLE } from './customers.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { assertSafeColumns } from '../utils/validate.js';
+import { parsePagination } from '../utils/pagination.js';
 import { recordVisitRename, resolveVisitNames, resolveVisitNamesBatch, visitNameIn } from '../utils/visitAlias.js';
 import { rowCustomerId, linkRowCustomerId, resolveCustomerId, resolveCustomerIds } from '../utils/customerLink.js';
 
@@ -1122,9 +1124,7 @@ router.get('/sales-four-tables/:type', requireSalesView, async (req, res) => {
       params.push(req.salesPerm.username);
     }
     const where = conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
-    const pageNum = Math.max(1, parseInt(page));
-    const sizeNum = parseInt(pageSize);
-    const offset = (pageNum - 1) * sizeNum;
+const { page: pageNum, pageSize: sizeNum, offset } = parsePagination(req.query, { defaultSize: 20 });
     // MySQL 5.7 在 prepared statement 中对 LIMIT/OFFSET 占位符校验严格，这里直接拼接整数
     const dealCols = type === 'deal' ? `, ${PAYMENT_STATUS_CASE} AS payment_status, ${IS_OVERDUE_CASE} AS is_overdue` : '';
     let list, total;
@@ -1150,7 +1150,7 @@ router.get('/sales-four-tables/:type', requireSalesView, async (req, res) => {
       await attachVisitCounts(pool, rows, visitMonth);
       list = rows;
     }
-    res.json({ success: true, data: { list, total, page: parseInt(page), pageSize: parseInt(pageSize) } });
+    res.json({ success: true, data: { list, total, page: pageNum, pageSize: sizeNum } });
   } catch (error) {
     console.error('查询销售四表失败:', error);
     res.status(500).json({ success: false, message: '查询失败' });
@@ -1560,8 +1560,9 @@ router.post('/sales-four-tables/:type', requireSalesWriter, async (req, res) => 
         body = extractFunnelBody(req, destType);
       }
     }
-    columns = Object.keys(body);
-    values = columns.map(() => '?');
+assertSafeColumns(body);
+columns = Object.keys(body);
+values = columns.map(() => '?');
     params = Object.values(body);
     const sql = `INSERT INTO ${table} (${columns.join(', ')}, created_by) VALUES (${values.join(', ')}, ?)`;
     const [result] = await pool.execute(sql, [...params, createdBy]);
@@ -1714,7 +1715,8 @@ router.put('/sales-four-tables/:type/:id', requireSalesWriter, async (req, res) 
       return res.json({ success: true, message: '更新成功', data: { id: recordId, destType, sync } });
     }
 
-    const sets = Object.keys(body).map(k => `${k} = ?`).join(', ');
+    assertSafeColumns(body);
+const sets = Object.keys(body).map(k => `${k} = ?`).join(', ');
     const params = [...Object.values(body), id];
     await pool.execute(`UPDATE ${table} SET ${sets} WHERE id = ?`, params);
     await insertVersion(pool, type, id, { ...body, created_by: check[0].created_by }, createdBy);

@@ -6,6 +6,7 @@ import xlsx from 'xlsx';
 import { createOperationLog, getOperator, getRecordBefore, logDataChange, createNotification } from '../utils/audit.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
 import { check, firstError, checkTextField } from '../utils/validate.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
 const router = express.Router();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -58,8 +59,9 @@ function currentUser(req) {
   return req.user?.name || getOperator(req) || '';
 }
 function isManager(req) {
-  const role = req.user?.roleName || req.user?.role || '';
-  return /管理员|经理|GM|admin/i.test(role) || req.user?.isAdmin === true;
+const role = req.user?.roleName || req.user?.role || '';
+const username = req.user?.name || req.user?.username || '';
+return hasCapability('manageCustomer', role, username) || req.user?.isAdmin === true;
 }
 
 const CUSTOMER_FIELDS = ['name', 'contact', 'phone', 'email', 'address', 'tags', 'status', 'owner', 'pool_status', 'source', 'next_followup_at'];
@@ -168,14 +170,14 @@ router.get('/customers', async (req, res) => {
 router.post('/customers', async (req, res) => {
   const { pool } = req.app.locals;
   const { name, contact, phone, email, address, tags, status, owner, pool_status, next_followup_at, source } = req.body;
-  const vErr = firstError(
-    check.str(name, '客户名称', { max: 100 }),
-    check.strOptional(contact, '联系人', 50),
-    check.phone(phone, '电话'),
-    check.email(email, '邮箱'),
-    check.strOptional(address, '地址', 255),
-    check.strOptional(tags, '标签', 200)
-  );
+const vErr = firstError(
+check.cnText(name, '客户名称', { min: 2, max: 100 }),
+check.cnName(contact, '联系人', { required: false, max: 20 }),
+check.mobile(phone, '电话'),
+check.email(email, '邮箱'),
+check.strOptional(address, '地址', 255),
+check.strOptional(tags, '标签', 200)
+);
   if (vErr) return res.status(400).json({ success: false, message: vErr });
   try {
     await ensureCustomerColumns(pool);
@@ -205,14 +207,14 @@ router.put('/customers/:id', async (req, res) => {
   const { pool } = req.app.locals;
   const { id } = req.params;
   const { name, contact, phone, email, address, tags, status, owner, pool_status, next_followup_at } = req.body;
-  const vErr = firstError(
-    check.strOptional(name, '客户名称', 100),
-    check.strOptional(contact, '联系人', 50),
-    check.phone(phone, '电话'),
-    check.email(email, '邮箱'),
-    check.strOptional(address, '地址', 255),
-    check.strOptional(tags, '标签', 200)
-  );
+const vErr = firstError(
+check.cnText(name, '客户名称', { required: false, min: 2, max: 100 }),
+check.cnName(contact, '联系人', { required: false, max: 20 }),
+check.mobile(phone, '电话'),
+check.email(email, '邮箱'),
+check.strOptional(address, '地址', 255),
+check.strOptional(tags, '标签', 200)
+);
   if (vErr) return res.status(400).json({ success: false, message: vErr });
   try {
     await ensureCustomerColumns(pool);

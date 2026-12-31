@@ -12,11 +12,11 @@ export async function resolveIdentity(pool, req) {
   }
   if (!username) return null;
   const [employees] = await pool.execute(
-    'SELECT r.name as roleName FROM employees e LEFT JOIN roles r ON e.roleId = r.id WHERE e.name = ?',
+    'SELECT r.name as roleName, e.position FROM employees e LEFT JOIN roles r ON e.roleId = r.id WHERE e.name = ?',
     [username]
   );
   if (employees.length > 0) {
-    return { username, roleName: employees[0].roleName || '', isBuiltinAdmin: false };
+    return { username, roleName: employees[0].roleName || '', position: employees[0].position || '', isBuiltinAdmin: false };
   }
   const [users] = await pool.execute('SELECT id FROM users WHERE username = ?', [username]);
   if (users.length === 0) return null;

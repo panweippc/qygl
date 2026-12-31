@@ -796,6 +796,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { isFinanceDirector } from '../utils/userCapabilities'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
@@ -882,9 +883,9 @@ function applyExpandKey() {
 }
 
 // 各审批子面板在「我申请的/我收到的」口径下计算的徽标数据，回传后由父级聚合为顶部主页签角标
-// 口径：appliedReturned(已退回待我修改重提) + receivedPendingUnread(我收到未读/未处理) 为红色待办；否则灰色显示总数
-type PanelBadgePayload = { appliedTotal: number; appliedReturned: number; receivedTotal: number; receivedPendingUnread: number }
-const emptyBadge: PanelBadgePayload = { appliedTotal: 0, appliedReturned: 0, receivedTotal: 0, receivedPendingUnread: 0 }
+// 口径：appliedBadge(我申请的待办) + receivedPendingUnread(我收到的待办) = 顶部主页签角标，与两个子页签之和一致
+type PanelBadgePayload = { appliedTotal: number; appliedBadge: number; appliedReturned: number; receivedTotal: number; receivedPendingUnread: number }
+const emptyBadge: PanelBadgePayload = { appliedTotal: 0, appliedBadge: 0, appliedReturned: 0, receivedTotal: 0, receivedPendingUnread: 0 }
 const panelBadgePayloads = reactive<Record<string, PanelBadgePayload>>({
   leave: { ...emptyBadge },
   reimbursement: { ...emptyBadge },
@@ -897,6 +898,7 @@ const onPanelBadge = (type: string, payload: any) => {
   if (!type) return
   panelBadgePayloads[type] = {
     appliedTotal: Number(payload?.appliedTotal) || 0,
+    appliedBadge: Number(payload?.appliedBadge) || 0,
     appliedReturned: Number(payload?.appliedReturned) || 0,
     receivedTotal: Number(payload?.receivedTotal) || 0,
     receivedPendingUnread: Number(payload?.receivedPendingUnread) || 0
@@ -946,7 +948,7 @@ const isCurrentUserGM = computed(() => {
   return gm && extractRealName(currentUsername.value) === extractRealName(gm.name)
 })
 
-const isCurrentUserZhang = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isCurrentUserZhang = computed(() => isFinanceDirector())
 
 const isBusinessCenterManager = computed(() => {
   const currentName = extractRealName(currentUsername.value)
@@ -1273,12 +1275,12 @@ const tabs = computed(() => {
     index === self.findIndex(t => t.id === item.id)
   )
 
-  // 顶部主页签角标：待我审批(appliedReturned) + 待我处理下发+知会(receivedPendingUnread)
+  // 顶部主页签角标 = 「我申请的」+「我收到的」两个子页签角标之和，所见即所得
   // 知会数已由 LeavePanel 合并进 receivedPendingUnread，此处不再单独统计，避免重复计数
   // 无待办时角标为 0，模板直接隐藏
   const tabBadgeOf = (type: string) => {
-    const p = panelBadgePayloads[type] || { appliedTotal: 0, appliedReturned: 0, receivedTotal: 0, receivedPendingUnread: 0 }
-    const red = p.appliedReturned + p.receivedPendingUnread
+    const p = panelBadgePayloads[type] || { ...emptyBadge }
+    const red = p.appliedBadge + p.receivedPendingUnread
     return { badge: red, badgeType: 'red' }
   }
   const baseTabs = [
@@ -2602,13 +2604,33 @@ onMounted(async () => {
   await refreshAllData()
   await nextTick()
   if (!route.query.tab) {
-    const tabWithData = tabs.value.find(t => t.badge > 0)
-    if (tabWithData) {
-      activeTab.value = tabWithData.name
+    const firstTodoTab = findFirstTodoTab()
+    if (firstTodoTab) {
+      activeTab.value = firstTodoTab
+      if (route.query.fromTodo === '1') defaultSubTab.value = 'received'
+    } else {
+      // 兜底：定位到第一个有角标的页签（跳过无审批环节的协同申请）
+      const tabWithData = tabs.value.find(t => t.name !== 'project' && t.badge > 0)
+      if (tabWithData) activeTab.value = tabWithData.name
     }
   }
   startAutoRefresh()
 })
+
+// 「待我审批」落点：按审批类页签顺序找到第一个「我收到的」有待审批单据的页签（协同申请无审批环节须跳过）
+const findFirstTodoTab = () => {
+  const order = ['leave', 'reimbursement', 'meeting', 'businessTrip', 'entertainment']
+  return order.find(name => (panelBadgePayloads[name]?.receivedPendingUnread || 0) > 0) || ''
+}
+
+// 子组件 badge 回传有异步时序，兜底确保从首页「待我审批」进入时落到实际有待办的页签
+watch(panelBadgePayloads, () => {
+  if (route.query.fromTodo !== '1' || route.query.tab) return
+  const first = findFirstTodoTab()
+  if (first && defaultSubTab.value === 'received') {
+    activeTab.value = first
+  }
+}, { deep: true })
 
 onUnmounted(() => {
   if (refreshInterval) {

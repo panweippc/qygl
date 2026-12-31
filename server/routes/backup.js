@@ -6,6 +6,7 @@ import { createConnection } from 'mysql2/promise';
 import { createOperationLog } from '../utils/audit.js';
 import { verifyPassword } from '../utils/security.js';
 import { zipDir, unzipTo, clearDir, copyDir, rmDir } from '../../scripts/backup-archive.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
 
 const router = express.Router();
 
@@ -16,7 +17,6 @@ const __dirname = path.dirname(__filename);
 const BACKUP_DIR = path.join(__dirname, '..', '..', 'backups', 'manual');
 const SAFE_NAME = /^[A-Za-z0-9_\-]+\.sql$/;
 const BATCH_SIZE = 2000;
-const ADMIN_ROLES = ['系统管理员', '总经理', 'admin'];
 
 const getDbConfig = () => ({
   host: process.env.DB_HOST || 'localhost',
@@ -28,9 +28,9 @@ const getDbConfig = () => ({
 });
 
 const isAdmin = (req) => {
-  const role = (req.user && req.user.role) || '';
-  const username = (req.user && req.user.username) || '';
-  return ADMIN_ROLES.includes(role) || username === 'admin' || username === '管理员';
+const role = (req.user && req.user.role) || '';
+const username = (req.user && req.user.username) || '';
+return hasCapability('viewAll', role, username);
 };
 
 const adminOnly = (req, res, next) => {

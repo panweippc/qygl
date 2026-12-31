@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import rateLimit from 'express-rate-limit';
 import { verifyPassword, hashPassword, validatePassword } from '../utils/security.js';
 import { createOperationLog, getOperator } from '../utils/audit.js';
+import { isInPasswordHistory, archiveOldPassword } from '../utils/passwordPolicy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -100,8 +101,15 @@ router.post('/user/change-password', passwordLimiter, async (req, res) => {
     if (await verifyPassword(newPassword, users[0].password)) {
       return res.json({ success: false, message: '新密码不能与旧密码相同' });
     }
+    // 等保口令历史策略：新密码不得与最近 5 次使用过的登录密码相同
+    if (await isInPasswordHistory(pool, username, String(newPassword), users[0].password)) {
+      return res.json({ success: false, message: '新密码不能与最近 5 次使用过的密码相同' });
+    }
     const newHashed = await hashPassword(String(newPassword));
-    await pool.execute('UPDATE users SET password = ? WHERE username = ?', [newHashed, username]);
+    // 归档旧口令到历史表（供后续复用校验），再更新密码
+    await archiveOldPassword(pool, username, users[0].password);
+    // 改密成功：清除首次登录强制改密标记并记录改密时间（等保口令策略）
+    await pool.execute('UPDATE users SET password = ?, must_change_password = 0, password_changed_at = NOW() WHERE username = ?', [newHashed, username]);
     // 密码已修改，使该用户所有端（pc/mobile）旧会话失效（强制重新登录）
     if (userSessions) {
       userSessions.delete(`${username}|pc`);

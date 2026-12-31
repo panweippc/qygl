@@ -100,18 +100,14 @@
             <span class="id-badge">#{{ row.application_code || row.seqNo || row.id }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="title" label="会议主题" min-width="150"></el-table-column>
+        <el-table-column prop="title" label="会议主题" min-width="150" show-overflow-tooltip class-name="nowrap-cell"></el-table-column>
         <el-table-column prop="organizer" label="组织者"></el-table-column>
-        <el-table-column prop="meetingDate" label="会议日期" width="120"></el-table-column>
-        <el-table-column prop="meetingTime" label="会议时间" width="100"></el-table-column>
-        <el-table-column prop="location" label="会议地点"></el-table-column>
-        <el-table-column prop="status" label="状态" width="120">
+        <el-table-column prop="meetingDate" label="会议日期" width="120" class-name="nowrap-cell"></el-table-column>
+        <el-table-column prop="meetingTime" label="会议时间" width="120" class-name="nowrap-cell"></el-table-column>
+        <el-table-column prop="location" label="会议地点" min-width="120" show-overflow-tooltip class-name="nowrap-cell"></el-table-column>
+        <el-table-column prop="status" label="状态" width="160" class-name="nowrap-cell">
           <template #default="{ row }">
-            <span :class="['status-tag', getStatusClass(row.status)]">
-              <span class="status-dot"></span>
-              {{ getStatusText(row.status) }}
-              <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
-            </span>
+            <ApprovalStatusCell :status="row.status" :result="row.result" />
           </template>
         </el-table-column>
         <el-table-column label="补录" width="80">
@@ -124,7 +120,7 @@
             {{ row.approver || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="submitDate" label="创建时间" width="150"></el-table-column>
+        <el-table-column prop="submitDate" label="创建时间" width="150" class-name="nowrap-cell"></el-table-column>
         <el-table-column label="处理状态" width="100" v-if="meetingSubTab === 'received'">
           <template #default="{ row }">
             <span v-if="getMyDistribution(row, 'meeting')" :class="getDistributionStatus(row, 'meeting') === '已处理' ? 'read-status read' : 'read-status unread'">
@@ -132,7 +128,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" min-width="180" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">
@@ -182,7 +178,7 @@
       <div class="record-card" v-for="row in filteredMeetingRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <ApprovalStatusCell :status="row.status" :result="row.result" />
         </div>
         <div class="card-body">
           <div class="card-row">
@@ -357,6 +353,8 @@
 
 <script setup lang="ts">
 import { printForm } from '../utils/oaWorkflowUtils'
+import { isFinanceDirector, isTopManager } from '../utils/userCapabilities'
+import ApprovalStatusCell from './ApprovalStatusCell.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -380,6 +378,7 @@ import {
   exportSingleRow,
   hasApproverActed
 } from '../utils/oaWorkflowUtils'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 const props = defineProps<{
   isAdmin: boolean
   canDistribute: boolean
@@ -446,12 +445,12 @@ const meetingForm = ref({
 })
 
 const meetingRules = {
-  title: [{ required: true, message: '请输入会议主题', trigger: 'blur' }],
+  title: [{ required: true, message: '请输入会议主题', trigger: ['blur', 'change'] }, cnTextRule('会议主题', { max: 200 })],
   meetingDate: [{ required: true, message: '请选择会议日期', trigger: 'change' }],
   meetingTime: [{ required: true, message: '请选择会议时间', trigger: 'change' }],
-  location: [{ required: true, message: '请输入会议地点', trigger: 'blur' }],
-  participants: [{ required: true, message: '请输入参会人员', trigger: 'blur' }],
-  agenda: [{ required: true, message: '请输入会议议程', trigger: 'blur' }]
+  location: [{ required: true, message: '请输入会议地点', trigger: ['blur', 'change'] }, cnTextRule('会议地点', { max: 200 })],
+  participants: [{ required: true, message: '请输入参会人员', trigger: ['blur', 'change'] }],
+  agenda: [{ required: true, message: '请输入会议议程', trigger: ['blur', 'change'] }, cnTextRule('会议议程', { max: 2000 })]
 }
 
 const meetingFormRef = ref()
@@ -461,10 +460,10 @@ const currentUsername = computed(() => {
   return localStorage.getItem('username') || '当前用户'
 })
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+const isLiZhiXin = computed(() => isTopManager())
 
 // 导出按钮仅张海琼可见（财务总监负责导出 OA 办公各类申请表）
-const canExport = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const canExport = computed(() => isFinanceDirector())
 
 const meetingOrganizers = computed(() => {
   const organizers = new Set(
@@ -499,7 +498,7 @@ const isMyMeetingApplication = (r: any) => {
 }
 
 // 张海琼收到的下发统一下沉到「下发管理」页，她的「我收到的」只保留需要自己审批的
-const isZhangUser = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isZhangUser = computed(() => isFinanceDirector())
 
 const isReceivedMeeting = (r: any) => {
   const me = extractRealName(currentUsername.value)
@@ -751,7 +750,7 @@ const withdrawMeetingAction = async (row: any) => {
   } catch (error: any) {
     if (error !== 'cancel' && error?.type !== 'cancel') {
       console.error('撤回会议失败:', error)
-      ElMessage.error('撤回失败')
+      ElMessage.error(error?.response?.data?.message || error?.message || '撤回失败')
     }
   }
 }
@@ -842,6 +841,7 @@ const printRow = (row) => {
 }
 
 const meetingBadgePayload = computed(() => ({
+  appliedBadge: appliedMeetingCount.value.pending,
   appliedTotal: appliedMeetingCount.value.total,
   appliedReturned: appliedMeetingCount.value.returned,
   receivedTotal: receivedMeetingCount.value.total,
@@ -941,6 +941,7 @@ defineExpose({ fetchData })
   max-height: 330px;
 }
 :deep(.nowrap-cell .cell) { white-space: nowrap; }
+:deep(.el-table .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .id-badge {
   white-space: nowrap; display: inline-block;
   background: rgba(30, 90, 168, 0.1);

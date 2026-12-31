@@ -1,6 +1,8 @@
 import express from 'express';
 import { requireRole, isBuiltinAdmin } from '../middleware/auth.js';
+import { CAPABILITY_ROLES } from '../utils/roleCapabilities.js';
 import { createOperationLog, getOperator, verifyOperationLogChain } from '../utils/audit.js';
+import { parsePagination } from '../utils/pagination.js';
 const router = express.Router();
 
 function escapeId(val) {
@@ -103,15 +105,18 @@ function formatChangeValue(raw) {
   return Object.keys(obj).map(k => `${FIELD_LABELS[k] || k}：${obj[k] ?? '（空）'}`).join('；');
 }
 
+// 三权分立：可完整审计（查看全部日志）的角色白名单，统一走角色能力表
+const AUDIT_VIEW_ROLES = CAPABILITY_ROLES.manageLogs;
+
 // 获取操作日志（分页 + 筛选）
 // 普通用户：仅能查看自己的操作日志（按 userId 或 username 过滤）
-// 管理员/总经理：可查看全部，并支持按 userId 筛选
+// 审计管理员/系统管理员/总经理/内置管理员：可查看全部，并支持按 userId 筛选
 router.get('/operation-logs', async (req, res) => {
   const { pool } = req.app.locals;
   const { page = 1, pageSize = 30, module: mod, action, userId: uid, startDate, endDate } = req.query;
   const me = req.user || {};
   const roleName = me.roleName || '';
-  const isGM = ['系统管理员', '总经理'].includes(roleName) || isBuiltinAdmin(me.username);
+  const isGM = AUDIT_VIEW_ROLES.includes(roleName) || isBuiltinAdmin(me.username);
   try {
     const conditions = [];
     const params = [];
@@ -127,8 +132,7 @@ router.get('/operation-logs', async (req, res) => {
       conditions.push('userId = ?'); params.push(uid);
     }
     const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
-    const offset = escapeId((parseInt(page) - 1) * parseInt(pageSize));
-    const limit = escapeId(parseInt(pageSize));
+    const { page: pg, pageSize: limit, offset } = parsePagination(req.query, { defaultSize: 30 });
 
     const [list] = await pool.query(
       `SELECT * FROM operation_logs ${where} ORDER BY createdAt DESC LIMIT ${limit} OFFSET ${offset}`,
@@ -145,7 +149,7 @@ router.get('/operation-logs', async (req, res) => {
       try { after = r.afterValue ? JSON.parse(r.afterValue) : null; } catch (e) { after = r.afterValue || null; }
       return { ...r, beforeValue: before, afterValue: after };
     });
-    res.success({ list: listParsed, total, page: parseInt(page), pageSize: limit });
+    res.success({ list: listParsed, total, page: pg, pageSize: limit });
   } catch (error) {
     console.error('获取操作日志失败:', error);
     res.fail('获取操作日志失败');
@@ -153,7 +157,7 @@ router.get('/operation-logs', async (req, res) => {
 });
 
 // 校验操作日志哈希链完整性（等保三级审计防篡改，管理员/总经理可用）
-router.get('/operation-logs/verify', requireRole('系统管理员', '总经理'), async (req, res) => {
+router.get('/operation-logs/verify', requireRole('系统管理员', '总经理', '审计管理员'), async (req, res) => {
   const { pool } = req.app.locals;
   try {
     const result = await verifyOperationLogChain(pool);
@@ -165,7 +169,7 @@ router.get('/operation-logs/verify', requireRole('系统管理员', '总经理')
 });
 
 // 获取操作日志模块列表（用于筛选下拉，显示中文）
-router.get('/operation-logs/modules', requireRole('系统管理员', '总经理'), async (req, res) => {
+router.get('/operation-logs/modules', requireRole('系统管理员', '总经理', '审计管理员'), async (req, res) => {
   const { pool } = req.app.locals;
   try {
     const [rows] = await pool.query('SELECT DISTINCT module FROM operation_logs ORDER BY module');
@@ -177,7 +181,7 @@ router.get('/operation-logs/modules', requireRole('系统管理员', '总经理'
 });
 
 // 获取操作日志操作类型列表（用于筛选下拉，显示中文）
-router.get('/operation-logs/actions', requireRole('系统管理员', '总经理'), async (req, res) => {
+router.get('/operation-logs/actions', requireRole('系统管理员', '总经理', '审计管理员'), async (req, res) => {
   const { pool } = req.app.locals;
   try {
     const [rows] = await pool.query('SELECT DISTINCT action FROM operation_logs ORDER BY action');
@@ -189,7 +193,7 @@ router.get('/operation-logs/actions', requireRole('系统管理员', '总经理'
 });
 
 // 导出操作日志（CSV 格式，管理员/总经理可用）
-router.get('/operation-logs/export', requireRole('系统管理员', '总经理'), async (req, res) => {
+router.get('/operation-logs/export', requireRole('系统管理员', '总经理', '审计管理员'), async (req, res) => {
   const { pool } = req.app.locals;
   const { module: mod, action, userId: uid, username: uname, startDate, endDate } = req.query;
   try {

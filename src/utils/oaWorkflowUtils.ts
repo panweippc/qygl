@@ -1536,7 +1536,6 @@ export const hasButtonPermission = (buttonKey: string, menuPath?: string): boole
     const username = String(localStorage.getItem('username') || '')
     const privilegedRoles = ['admin', 'gm', 'ceo', 'general_manager', '系统管理员', '总经理']
     const isPrivileged = privilegedRoles.some(r => role.includes(r) || roleName.includes(r))
-      || username === '李智鑫'
       || username.includes('admin')
     if (isPrivileged) return true
 

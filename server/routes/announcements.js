@@ -13,6 +13,7 @@
 import express from 'express';
 import { createOperationLog, getOperator, getRecordBefore, logDataChange } from '../utils/audit.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
+import { parsePagination } from '../utils/pagination.js';
 
 const router = express.Router();
 
@@ -315,8 +316,7 @@ router.get('/announcements', requireAnnounceAdmin, async (req, res) => {
   const { pool } = req.app.locals;
   try {
     await ensureAnnouncementsSchema(pool);
-    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 20, 1), 100);
+const { page, pageSize, offset } = parsePagination(req.query, { defaultSize: 20 });
     const where = ['is_deleted = 0'];
     const params = [];
     if (req.query.status) { where.push('status = ?'); params.push(String(req.query.status)); }
@@ -333,7 +333,7 @@ router.get('/announcements', requireAnnounceAdmin, async (req, res) => {
       `SELECT id, title, content, category, priority, status, is_top, publisher, publish_at, view_count, created_at, updated_at, attachments
        FROM announcements ${whereSql}
        ORDER BY is_top DESC, COALESCE(publish_at, created_at) DESC, id DESC
-       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+       LIMIT ${pageSize} OFFSET ${offset}`,
       params
     );
     // 阅读回执统计：应读分母 = 在职/试用期员工数 - 排除名单；已读 = 各公告回执数
@@ -567,8 +567,11 @@ router.post('/announcements', requireAnnounceAdmin, async (req, res) => {
   const { pool } = req.app.locals;
   try {
     await ensureAnnouncementsSchema(pool);
-    const title = cleanText(req.body.title).trim();
-    if (!title) return res.status(400).json({ success: false, message: '请填写公告标题' });
+const title = cleanText(req.body.title).trim();
+if (!title) return res.status(400).json({ success: false, message: '请填写公告标题' });
+if (!/[\u4e00-\u9fa5]/.test(title) || /^(.)\1{3,}$/.test(title)) {
+  return res.status(400).json({ success: false, message: '公告标题须包含规范中文，禁止纯数字或重复字符' });
+}
     const status = STATUSES.includes(req.body.status) ? req.body.status : '已发布';
     const category = CATEGORIES.includes(req.body.category) ? req.body.category : '公司公告';
     const priority = PRIORITIES.includes(req.body.priority) ? req.body.priority : '普通';
@@ -608,8 +611,11 @@ router.put('/announcements/:id', requireAnnounceAdmin, async (req, res) => {
     if (!publisher || publisher !== operator) {
       return res.status(403).json({ success: false, message: '仅发布人本人可操作该公告' });
     }
-    const title = cleanText(req.body.title ?? old.title).trim();
-    if (!title) return res.status(400).json({ success: false, message: '请填写公告标题' });
+const title = cleanText(req.body.title ?? old.title).trim();
+if (!title) return res.status(400).json({ success: false, message: '请填写公告标题' });
+if (!/[\u4e00-\u9fa5]/.test(title) || /^(.)\1{3,}$/.test(title)) {
+  return res.status(400).json({ success: false, message: '公告标题须包含规范中文，禁止纯数字或重复字符' });
+}
     const status = STATUSES.includes(req.body.status) ? req.body.status : old.status;
     const category = CATEGORIES.includes(req.body.category) ? req.body.category : old.category;
     const priority = PRIORITIES.includes(req.body.priority) ? req.body.priority : (old.priority || '普通');

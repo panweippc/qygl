@@ -434,6 +434,7 @@ const loadData = async () => {
     }
     emit('update:badge', {
       appliedTotal: mineList.value.length,
+      appliedBadge: 0,
       appliedReturned: 0,
       receivedTotal: tomeList.value.length,
       receivedPendingUnread: pendingTomeCount.value

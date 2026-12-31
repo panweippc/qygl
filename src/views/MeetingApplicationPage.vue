@@ -154,6 +154,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, UserFilled, CircleCheck } from '@element-plus/icons-vue'
 import { addMeeting, getEmployees, getMeetings, resubmitMeeting } from '../services/api'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const router = useRouter()
 const route = useRoute()
@@ -184,12 +185,12 @@ const form = reactive({
 })
 
 const rules = {
-  title: [{ required: true, message: '请输入会议主题', trigger: 'blur' }],
+  title: [{ required: true, message: '请输入会议主题', trigger: ['blur', 'change'] }, cnTextRule('会议主题', { max: 200 })],
   meetingDate: [{ required: true, message: '请选择会议日期', trigger: 'change' }],
   meetingTime: [{ required: true, message: '请选择会议时间', trigger: 'change' }],
-  location: [{ required: true, message: '请输入会议地点', trigger: 'blur' }],
+  location: [{ required: true, message: '请输入会议地点', trigger: ['blur', 'change'] }, cnTextRule('会议地点', { max: 200 })],
   participants: [{ required: true, message: '请选择参会人员', trigger: 'change' }],
-  agenda: [{ required: true, message: '请输入会议议程', trigger: 'blur' }],
+  agenda: [{ required: true, message: '请输入会议议程', trigger: ['blur', 'change'] }, cnTextRule('会议议程', { max: 2000 })],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
   supplementaryReason: [
     {
@@ -197,7 +198,7 @@ const rules = {
         if (form.isSupplementary && !String(value || '').trim()) cb(new Error('开启补录时必须填写补录说明'))
         else cb()
       },
-      trigger: 'blur'
+      trigger: ['blur', 'change']
     }
   ]
 }

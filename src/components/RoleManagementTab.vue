@@ -71,6 +71,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const API_BASE = '/api'
 
@@ -90,8 +91,8 @@ const roleForm = ref({
 })
 
 const roleRules = {
-  name: [{ required: true, message: '请输入角色名称', trigger: 'blur' }],
-  code: [{ required: true, message: '请输入角色编码', trigger: 'blur' }]
+  name: [{ required: true, message: '请输入角色名称', trigger: ['blur', 'change'] }, cnTextRule('角色名称', { max: 50 })],
+  code: [{ required: true, message: '请输入角色编码', trigger: ['blur', 'change'] }, codeRule('角色编码', { space: true })]
 }
 
 const fetchApi = async (url: string, options?: RequestInit) => {

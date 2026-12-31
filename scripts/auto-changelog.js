@@ -40,11 +40,12 @@ async function main() {
   let summary = raw.replace(/^release\s+v?[\d.]+\s*[:：]\s*/i, '').trim();
   if (!summary || summary === version) summary = '版本功能更新';
 
-  // 3. 正文排版：
-  //    分组版（含 || 与 →）：分类标题后跟箭头，箭头下缩进逐条列出该分类全部明细；
-  //    旧版平铺（无 →）：仍按斜杠/顿号/逗号拆成项目符号列表，兼容历史标签。
+  // 3. 正文排版（统一按 v1.2.137 分组折叠格式，保证后续所有版本展示一致）：
+  //    约定注解为「分类标题→明细1/明细2 || 分类标题2→明细1/明细2」。
+  //    只要有 → 即按分组版输出「分类标题 →」+ 缩进「· 明细」，单分类（无 ||）同样分组；
+  //    仅当完全无 → 时才降级平铺并打印告警，提示注解未遵守分组格式。
   let content;
-  if (summary.includes('→') && summary.includes('||')) {
+  if (summary.includes('→')) {
     const groups = summary.split(/\s*\|\|\s*/).map(s => s.trim()).filter(Boolean);
     const lines = [];
     for (const g of groups) {
@@ -57,7 +58,11 @@ async function main() {
       items.forEach(s => lines.push('  · ' + s));
     }
     content = lines.join('\n');
+    if (!summary.includes('||')) {
+      console.warn('[changelog] 提示：注解仅含单个分类（无 ||），建议按「分类标题→明细1/明细2 || 分类标题2→明细1」分组编写');
+    }
   } else {
+    console.warn('[changelog] 警告：注解未采用分组格式（缺少 →），本次降级为平铺；请按 v1.2.137 格式「分类标题→明细1/明细2 || ...」编写注解');
     const items = summary.split(/[\/、,，]/).map(s => s.trim()).filter(Boolean);
     content = items.length > 1 ? items.map(s => '• ' + s).join('\n') : summary;
   }

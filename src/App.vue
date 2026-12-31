@@ -1,5 +1,6 @@
 ﻿﻿﻿﻿﻿﻿<template>
   <div class="app-container">
+    <PasswordExpiryBanner />
     <router-view :key="restoreVersion" />
     <AiAssistant v-if="ENABLE_AI_ASSISTANT" />
     <MessageBubbleAssistant v-if="route.name !== 'login'" />
@@ -11,6 +12,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import PasswordExpiryBanner from './components/PasswordExpiryBanner.vue'
 import AiAssistant from './components/AiAssistant.vue'
 import MessageBubbleAssistant from './components/MessageBubbleAssistant.vue'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'

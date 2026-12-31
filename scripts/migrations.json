@@ -46,5 +46,11 @@
   "migrations/changelog-v1.2.130.sql",
   "migrations/application-notices-v1.2.131.sql",
   "migrations/announcement-reads-v1.2.133.sql",
-  "migrations/operation-log-hash-chain-v1.2.133.sql"
+  "migrations/operation-log-hash-chain-v1.2.133.sql",
+  "migrations/must-change-password-v1.2.140.sql",
+  "migrations/encrypt-employee-fields-v1.2.140.sql",
+  "migrations/password-policy-v1.2.141.sql",
+  "migrations/audit-admin-role-v1.2.141.sql",
+  "migrations/backfill-business-trip-estimated-cost-v1.2.142.sql",
+  "migrations/half-day-dates-v1.2.143.sql"
 ]

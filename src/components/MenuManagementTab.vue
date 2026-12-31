@@ -85,6 +85,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -94,7 +95,7 @@ const menuDialogVisible = ref(false)
 const isEditingMenu = ref(false)
 const menuFormRef = ref()
 const menuForm = ref({ id: null as number | null, parentId: 0, name: '', path: '', component: '', icon: '', sort: 0, status: '启用' })
-const menuRules = { name: [{ required: true, message: '请输入菜单名称', trigger: 'blur' }], path: [{ required: true, message: '请输入路由路径', trigger: 'blur' }] }
+const menuRules = { name: [{ required: true, message: '请输入菜单名称', trigger: ['blur', 'change'] }, cnTextRule('菜单名称', { max: 50 })], path: [{ required: true, message: '请输入路由路径', trigger: ['blur', 'change'] }, codeRule('路由路径', { slash: true, max: 200 })] }
 
 function flattenTree(items: any[], level = 0): any[] {
   const result: any[] = []

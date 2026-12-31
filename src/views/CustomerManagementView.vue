@@ -266,6 +266,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useButtonPermission } from '@/composables/usePermission'
 import PageHeaderBar from '../components/PageHeaderBar.vue'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const loading = ref(false)
 const saving = ref(false)
@@ -324,9 +325,9 @@ const onMore = (cmd: string, row: any) => {
 }
 
 const rules = {
-  name: [{ required: true, message: '请输入客户名称' }],
-  contact: [{ required: true, message: '请输入联系人' }],
-  phone: [{ required: true, message: '请输入联系电话' }],
+  name: [{ required: true, message: '请输入客户名称' }, cnTextRule('客户名称', { max: 100 })],
+  contact: [{ required: true, message: '请输入联系人' }, cnNameRule('联系人')],
+  phone: [{ required: true, message: '请输入联系电话' }, mobileRule('联系电话')],
   status: [{ required: true, message: '请选择状态' }]
 }
 
@@ -601,11 +602,22 @@ const openByName = (name: string) => {
   loadCustomers()
 }
 
-const downloadTemplate = () => {
-  const a = document.createElement('a')
-  a.href = '/api/customers/template?token=' + encodeURIComponent(localStorage.getItem('token') || '')
-  a.download = '客户导入模板.xlsx'
-  a.click()
+// 会话安全加固：token 仅经 Authorization 头传递，不拼进 URL（避免泄露到地址栏/访问日志）
+const downloadTemplate = async () => {
+  try {
+    const res = await fetch('/api/customers/template', {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token') || ''}` }
+    })
+    if (!res.ok) { ElMessage.error('模板下载失败'); return }
+    const blob = await res.blob()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = '客户导入模板.xlsx'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(a.href)
+  } catch { ElMessage.error('模板下载失败') }
 }
 
 const triggerImport = () => { fileInput.value?.click() }

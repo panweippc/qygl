@@ -102,12 +102,13 @@
               </el-col>
             </el-row>
 
-            <el-form-item label="最后半天" v-if="form.durationType === 'custom'">
-              <el-radio-group v-model="form.endHalfPeriod" @change="calcDays">
-                <el-radio label="">整天结束</el-radio>
-                <el-radio label="上午">最后半天（上午）</el-radio>
-                <el-radio label="下午">最后半天（下午）</el-radio>
-              </el-radio-group>
+            <el-form-item label="半天日期" v-if="form.durationType === 'custom'">
+              <HalfDayDateSelector
+                v-model="form.halfDayDates"
+                :start-date="form.startDate"
+                :end-date="form.endDate"
+                @change="calcDays"
+              />
             </el-form-item>
 
             <el-form-item label="请假天数">
@@ -268,7 +269,10 @@ import { ref, reactive, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, UserFilled, CircleCheck } from '@element-plus/icons-vue'
-import { addLeaveApplication, getEmployees, uploadAttachmentFiles, getLeaveApplications, resubmitLeave } from '../services/api'
+import { addLeaveApplication, getEmployees, uploadAttachmentFiles, getLeaveApplications, resubmitLeave, parseAttachments } from '../services/api'
+import { cnTextRule } from '../utils/fieldValidators'
+import HalfDayDateSelector from '../components/HalfDayDateSelector.vue'
+import { calcDaysWithHalf, lastHalfPeriod, serializeHalfDates, parseHalfDates, fromLegacyHalfPeriod } from '../utils/halfDayDates'
 
 const router = useRouter()
 const route = useRoute()
@@ -298,7 +302,7 @@ const form = reactive({
   days: '',
   reason: '',
   halfDayPeriod: '',
-  endHalfPeriod: '',
+  halfDayDates: [] as any[],
   approver: '',
   isSupplementary: false,
   supplementaryReason: ''
@@ -308,15 +312,15 @@ const rules = {
   leaveType: [{ required: true, message: '请选择请假类型', trigger: 'change' }],
   startDate: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   endDate: [{ required: true, message: '请选择结束日期', trigger: 'change' }],
-  reason: [{ required: true, message: '请输入请假原因', trigger: 'blur' }],
+  reason: [{ required: true, message: '请输入请假原因', trigger: ['blur', 'change'] }, cnTextRule('请假原因', { max: 500 })],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
   supplementaryReason: [{
     validator: (rule: any, value: string, cb: any) => {
       if (form.isSupplementary && !value) cb(new Error('开启补录时必须填写补录说明'))
       else cb()
     },
-    trigger: 'blur'
-  }]
+    trigger: ['blur', 'change']
+  }, cnTextRule('补录说明', { max: 500 })]
 }
 
 const onDurationTypeChange = () => {
@@ -331,7 +335,7 @@ const onDurationTypeChange = () => {
     form.days = ''
   }
   if (form.durationType !== 'halfDay') form.halfDayPeriod = ''
-  if (form.durationType !== 'custom') form.endHalfPeriod = ''
+  if (form.durationType !== 'custom') form.halfDayDates = []
 }
 
 const calcDays = () => {
@@ -341,16 +345,12 @@ const calcDays = () => {
   } else if (form.durationType === 'fullDay') {
     form.endDate = form.startDate
     form.days = form.startDate ? '1' : ''
-  } else if (form.startDate && form.endDate) {
-    const start = new Date(form.startDate)
-    const end = new Date(form.endDate)
-    let days = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    // 自定义时段支持"X天半"：最后半天扣 0.5 天（如 9/7~9/10 + 最后半天下午 = 3.5 天）
-    if (form.endHalfPeriod) days -= 0.5
+  } else {
+    const days = calcDaysWithHalf(form.startDate, form.endDate, form.halfDayDates)
     form.days = days > 0 ? String(days) : ''
   }
   if (form.durationType !== 'halfDay') form.halfDayPeriod = ''
-  if (form.durationType !== 'custom') form.endHalfPeriod = ''
+  if (form.durationType !== 'custom') form.halfDayDates = []
 }
 
 const disabledEndDate = (time: Date) => {
@@ -393,6 +393,11 @@ const loadForEdit = async () => {
         for (const key of Object.keys(form)) {
           if (camel[key] !== undefined && camel[key] !== null) form[key] = camel[key]
         }
+        // 半天日期多选回填：优先 halfDayDates，兼容旧版「最后半天」halfDayPeriod
+        form.halfDayDates = parseHalfDates(rec.halfDayDates ?? camel.halfDayDates)
+        if (!form.halfDayDates.length) {
+          form.halfDayDates = fromLegacyHalfPeriod(form.endDate, rec.halfDayPeriod ?? form.halfDayPeriod)
+        }
         // 审批人：表单存员工 id，接口返回姓名（rec.approver 为姓名字符串）
         // 注意：无论当前 form.approver 为何类型，都按姓名匹配回显，避免退回/撤回后下拉不显示默认值
         if (rec.approver) {
@@ -400,6 +405,15 @@ const loadForEdit = async () => {
           if (opt) form.approver = opt.id
           else if (!form.approver) form.approver = rec.approver
         }
+        // 历史附件回填：已上传过的附件以 url 形式还原到 fileList，标记为历史项，提交时无需重传
+        const oldAttachments = parseAttachments(rec.attachments ?? camel.attachments)
+        fileList.value = oldAttachments.map((a: any, idx: number) => ({
+          name: a.name,
+          url: a.url,
+          size: a.size,
+          uid: -1 - idx,
+          __history: true
+        }))
         returnReason.value = rec.return_reason || ''
       }
     }
@@ -420,16 +434,23 @@ const submitForm = async () => {
       try {
         const username = localStorage.getItem('username') || '当前用户'
         const approverName = selectedApprover.value?.name || ''
-        let attachments = null
-        if (fileList.value.length > 0) {
-          const files = fileList.value.map((item: any) => item.raw).filter(Boolean) as File[]
-          const uploadRes = await uploadAttachmentFiles(files, currentUser.value?.id, 'leave')
+        // 历史附件（已带 url，无 raw）直接保留，仅新选文件才上传，避免重提后原附件丢失
+        const historyAttachments = fileList.value
+          .filter((item: any) => item.__history || (!item.raw && item.url))
+          .map((item: any) => ({ name: item.name, url: item.url, size: item.size }))
+        const newFiles = fileList.value
+          .filter((item: any) => !item.__history && item.raw)
+          .map((item: any) => item.raw) as File[]
+        let finalAttachments: any[] = [...historyAttachments]
+        if (newFiles.length > 0) {
+          const uploadRes = await uploadAttachmentFiles(newFiles, currentUser.value?.id, 'leave')
           if (!uploadRes.success) {
             ElMessage.error(uploadRes.message || '附件上传失败')
             return
           }
-          attachments = JSON.stringify(uploadRes.data || [])
+          finalAttachments = finalAttachments.concat(uploadRes.data || [])
         }
+        const attachments = finalAttachments.length > 0 ? JSON.stringify(finalAttachments) : null
         const data = {
           applicant: username,
           leaveType: form.leaveType,
@@ -440,7 +461,8 @@ const submitForm = async () => {
           approver: approverName,
           halfDayPeriod: form.durationType === 'halfDay'
             ? form.halfDayPeriod
-            : (form.durationType === 'custom' && form.endHalfPeriod ? form.endHalfPeriod : null),
+            : (form.durationType === 'custom' ? (lastHalfPeriod(form.halfDayDates) || null) : null),
+          halfDayDates: form.durationType === 'custom' ? serializeHalfDates(form.halfDayDates) : null,
           attachments,
           isSupplementary: form.isSupplementary ? 1 : 0,
           supplementaryReason: form.isSupplementary ? form.supplementaryReason : ''

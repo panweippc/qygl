@@ -4,14 +4,28 @@
 
 import express from 'express';
 import { createNotification, createOperationLog, getRecordBefore } from '../utils/audit.js';
+import { parsePagination } from '../utils/pagination.js';
+import { check, firstError } from '../utils/validate.js';
 import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { getRealName } from '../utils/identity.js';
 import { requireRole, isBuiltinAdmin } from '../middleware/auth.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { nextApplicationCode } from '../utils/applicationCode.js';
+import { normalizePersonName } from '../utils/approverName.js';
 
 const router = express.Router();
+
+// 出差表 JSON 文本列统一解析为结构化数据（数组/对象），避免详情弹窗把 JSON 字符串按字符渲染成多条行程
+const parseTripJson = (v, fallback) => {
+  if (v === null || v === undefined || v === '') return fallback;
+  if (Array.isArray(v) || (typeof v === 'object')) return v;
+  if (typeof v === 'string') {
+    try { const p = JSON.parse(v); return (p === null || p === undefined) ? fallback : p; }
+    catch (e) { return fallback; }
+  }
+  return fallback;
+};
 
 // 从数据库按申请人名解析申请人记录（token 身份优先，请求体仅作回退且不可覆盖真实身份）
 const resolveApplicantByName = async (pool, name) => {
@@ -88,11 +102,10 @@ router.get('/projects', async (req, res) => {
 
     // 仅当明确提供了 pageSize 参数时才分页
     const hasPagination = req.query.pageSize !== undefined;
-    if (hasPagination) {
-      const page = parseInt(req.query.page, 10) || 1;
-      const pageSize = parseInt(req.query.pageSize, 10) || 10;
-      sql += ` LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
-    }
+if (hasPagination) {
+const { page, pageSize, offset } = parsePagination(req.query, { defaultSize: 10 });
+sql += ` LIMIT ${pageSize} OFFSET ${offset}`;
+}
 
     const [projects] = await pool.query(sql, params);
 
@@ -146,11 +159,12 @@ router.get('/projects', async (req, res) => {
       countSql += ' AND (is_deleted = 0 OR is_deleted IS NULL)';
 
       const [countResult] = await pool.query(countSql, countParams);
-      responseData.pagination = {
-        page: parseInt(req.query.page, 10) || 1,
-        pageSize: parseInt(req.query.pageSize, 10) || 10,
-        total: countResult[0].total
-      };
+const { page: pg, pageSize: ps } = parsePagination(req.query, { defaultSize: 10 });
+responseData.pagination = {
+page: pg,
+pageSize: ps,
+total: countResult[0].total
+};
     }
 
     res.json({ success: true, data: responseData });
@@ -658,7 +672,8 @@ router.post('/projects/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM project_applications WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '项目申请不存在' });
-    if (rec.applicant_name !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.applicant_name);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }
@@ -814,9 +829,7 @@ router.get('/business-trips', async (req, res) => {
     const { pool } = req.app.locals;
     const { applicant, status, page = 1, pageSize = 10 } = req.query;
 
-    const pageNum = parseInt(page) || 1;
-    const size = parseInt(pageSize) || 10;
-    const offset = (pageNum - 1) * size;
+const { page: pageNum, pageSize: size, offset } = parsePagination(req.query, { defaultSize: 10 });
 
     let sql = 'SELECT * FROM business_trip_applications WHERE 1=1';
     const params = [];
@@ -848,11 +861,11 @@ router.get('/business-trips', async (req, res) => {
       start_date: trip.start_date || '',
       end_date: trip.end_date || '',
       purpose: trip.purpose || '',
-      itinerary: trip.itinerary || '',
-      cost_breakdown: trip.cost_breakdown || '',
+      itinerary: parseTripJson(trip.itinerary, []),
+      cost_breakdown: parseTripJson(trip.cost_breakdown, {}),
       accommodation: trip.accommodation || '',
       transport: trip.transport || '',
-      accompany_persons: trip.accompany_persons || '',
+      accompany_persons: parseTripJson(trip.accompany_persons, []),
       customer_info: trip.customer_info || '',
 status: trip.status || 'pending',
       current_step: trip.current_step || 1,
@@ -862,7 +875,9 @@ status: trip.status || 'pending',
       result: trip.result || '',
       comment: trip.comment || '',
       created_at: trip.created_at || new Date(),
-      updated_at: trip.updated_at || new Date()
+      updated_at: trip.updated_at || new Date(),
+      halfDayPeriod: trip.halfDayPeriod || '',
+      halfDayDates: parseTripJson(trip.halfDayDates, [])
     }));
 
     let countSql = 'SELECT COUNT(*) as total FROM business_trip_applications WHERE 1=1';
@@ -931,15 +946,40 @@ router.post("/business-trips", async (req, res) => {
       applicantName,
       applicant_name,
       isSupplementary,
-      supplementaryReason
+      supplementaryReason,
+      halfDayDates,
+      halfDayPeriod
     } = req.body;
 
-    // 安全加固：申请人身份一律从 JWT token 解析，忽略请求体传入的 applicant/applicantId/applicantName，防伪造
-    const applicantNameVal = getRealName(req);
-    if (!applicantNameVal) {
-      return res.status(401).json({ success: false, message: '未登录，无法提交申请' });
-    }
-    // 事后补录：开启时补录说明必填，保证审计可追溯
+// 预估费用兜底：前端未传或为 0 时，从费用明细（交通+住宿+餐饮+其他）求和，避免列表/详情显示 0
+const parseCostBreakdown = (cb) => {
+  if (!cb) return null;
+  const obj = typeof cb === 'string' ? (() => { try { return JSON.parse(cb); } catch (e) { return null; } })() : cb;
+  return obj && typeof obj === 'object' ? obj : null;
+};
+const cbObj = parseCostBreakdown(costBreakdown ?? cost_breakdown);
+const breakdownSum = cbObj
+  ? ['transport', 'accommodation', 'meals', 'other'].reduce((s, k) => s + (Number(cbObj[k]) || 0), 0)
+  : 0;
+const rawEstimated = estimatedCost ?? estimated_cost;
+const finalEstimatedCost = (rawEstimated !== undefined && rawEstimated !== null && rawEstimated !== ''
+  && Number(rawEstimated) > 0)
+  ? Number(rawEstimated)
+  : (breakdownSum > 0 ? breakdownSum : (Number(rawEstimated) || 0));
+
+// 安全加固：申请人身份一律从 JWT token 解析，忽略请求体传入的 applicant/applicantId/applicantName，防伪造
+const applicantNameVal = getRealName(req);
+if (!applicantNameVal) {
+return res.status(401).json({ success: false, message: '未登录，无法提交申请' });
+}
+const vErr = firstError(
+check.cnText(destination, '出差目的地', { required: false, min: 2, max: 200 }),
+check.cnText(purpose, '出差事由', { required: false, min: 2, max: 500 }),
+check.amount(finalEstimatedCost, '预估费用', { required: false, min: 0 }),
+check.cnText(supplementaryReason, '补录说明', { required: false, min: 2, max: 500 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
+// 事后补录：开启时补录说明必填，保证审计可追溯
     const supp = isSupplementary === true || isSupplementary === 1 || isSupplementary === '1';
     if (supp && !supplementaryReason) {
       return res.status(400).json({ success: false, message: '补录时必须填写补录说明' });
@@ -972,8 +1012,8 @@ router.post("/business-trips", async (req, res) => {
 
     const [result] = await pool.query(
        `INSERT INTO business_trip_applications
-        (application_code, trip_code, applicant_id, applicant_name, department, destination, is_urgent, start_date, end_date, days, purpose, estimated_cost, itinerary, cost_breakdown, accommodation, transport, accompany_persons, customer_info, is_supplementary, supplementary_reason, status, current_step, approver, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, ?)`,
+         (application_code, trip_code, applicant_id, applicant_name, department, destination, is_urgent, start_date, end_date, days, purpose, estimated_cost, itinerary, cost_breakdown, accommodation, transport, accompany_persons, customer_info, is_supplementary, supplementary_reason, halfDayPeriod, halfDayDates, status, current_step, approver, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, ?, ?)`,
       [
         applicationCode,
         tripCode,
@@ -986,7 +1026,7 @@ router.post("/business-trips", async (req, res) => {
         finalEndDate,
         finalDays,
         purpose || '',
-        estimatedCost || estimated_cost || 0,
+        finalEstimatedCost,
         typeof itinerary === 'object' ? JSON.stringify(itinerary) : (itinerary || ''),
         typeof costBreakdown === 'object' ? JSON.stringify(costBreakdown) : (cost_breakdown || ''),
         accommodation || '',
@@ -995,6 +1035,8 @@ router.post("/business-trips", async (req, res) => {
         typeof customerInfo === 'object' ? JSON.stringify(customerInfo) : (customer_info || ''),
         supp ? 1 : 0,
         supplementaryReason || null,
+        halfDayPeriod || null,
+        typeof halfDayDates === 'string' ? halfDayDates : (Array.isArray(halfDayDates) ? JSON.stringify(halfDayDates) : null),
         approverNameVal || null,
         now,
         now
@@ -1040,7 +1082,15 @@ router.get('/business-trips/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: '出差申请不存在' });
     }
 
-    res.json({ success: true, data: trips[0] });
+    const trip = {
+      ...trips[0],
+      itinerary: parseTripJson(trips[0].itinerary, []),
+      cost_breakdown: parseTripJson(trips[0].cost_breakdown, {}),
+      accompany_persons: parseTripJson(trips[0].accompany_persons, []),
+      halfDayDates: parseTripJson(trips[0].halfDayDates, [])
+    };
+
+    res.json({ success: true, data: trip });
   } catch (error) {
     console.error('获取出差申请失败:', error);
     res.status(500).json({ success: false, message: '操作失败，请稍后重试' });

@@ -19,6 +19,8 @@ const DENY_FIELDS = new Set([
 // 允许重新提交的原始状态
 const RESUBMITTABLE_STATUS = ['已撤回', '已退回', '草稿', 'withdrawn', 'draft', 'returned'];
 
+import { normalizeApproverName } from './approverName.js';
+
 export async function resubmitApplication(pool, { table, id, operator, applicantCol, data, newStatus }) {
   const [[rec]] = await pool.query(`SELECT * FROM ${table} WHERE id = ?`, [id]);
   if (!rec) return { code: 404, message: '申请不存在' };
@@ -37,20 +39,34 @@ export async function resubmitApplication(pool, { table, id, operator, applicant
   );
   const allowed = new Set(columns.map((c) => c.COLUMN_NAME));
 
+  const camelToSnake = (k) => k.replace(/([A-Z])/g, '_$1').toLowerCase();
   const sets = [];
   const values = [];
-  for (const [key, value] of Object.entries(data || {})) {
-    if (!allowed.has(key) || DENY_FIELDS.has(key)) continue;
+  for (const [rawKey, value] of Object.entries(data || {})) {
     if (value === undefined) continue;
+    // 前端表单多用驼峰（accompanyPersons/costBreakdown/estimatedCost），数据库列为下划线；
+    // 优先原名命中，未命中再转下划线匹配，保证同行人员等字段能随重提一并保存
+    const key = allowed.has(rawKey) ? rawKey : (camelToSnake(rawKey));
+    if (!allowed.has(key) || DENY_FIELDS.has(key) || DENY_FIELDS.has(rawKey)) continue;
     sets.push(`${key} = ?`);
-    values.push(value !== null && typeof value === 'object' ? JSON.stringify(value) : value);
+    // 审批人若为员工数字 id，转成姓名落库，避免列表/详情显示数字
+    if (key === 'approver') {
+      values.push(await normalizeApproverName(pool, value));
+    } else {
+      values.push(value !== null && typeof value === 'object' ? JSON.stringify(value) : value);
+    }
   }
 
-  // 重新提交：保留历史审批链，追加「申请人:重新提交」，避免覆盖陈东/李智鑫等人的历史动作（证据链不被清空）
+  // 重新提交：仅对存在 result 列的表（请假/报销/招待/会议）追加「申请人:重新提交」，
+  // 出差/协同表没有 result 列（用 approval_history），避免 Unknown column 'result' 导致 500；
+  // 两类表的完整动作链均由 appendApprovalLog 记录，证据链不丢
   const prevRes = rec.result ? `${rec.result};` : '';
-  sets.push('status = ?', 'return_reason = NULL', 'result = ?');
+  sets.push('status = ?', 'return_reason = NULL');
   values.push(newStatus);
-  values.push(`${prevRes}${operator}:重新提交`);
+  if (allowed.has('result')) {
+    sets.push('result = ?');
+    values.push(`${prevRes}${operator}:重新提交`);
+  }
   values.push(id);
 
   await pool.execute(`UPDATE ${table} SET ${sets.join(', ')} WHERE id = ?`, values);

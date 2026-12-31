@@ -127,17 +127,9 @@
             <span class="days-badge">{{ formatDays(row.days, row.halfDayPeriod) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="审批状态" width="120">
+        <el-table-column prop="status" label="审批状态" width="160" class-name="nowrap-cell">
           <template #default="{ row }">
-            <span v-if="isNoticeRow(row)" class="status-tag status-notice">
-              <span class="status-dot"></span>
-              知会
-            </span>
-            <span v-else :class="['status-tag', getStatusClass(row.status)]">
-              <span class="status-dot"></span>
-              {{ getStatusText(row.status) }}
-              <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
-            </span>
+            <ApprovalStatusCell :status="row.status" :result="row.result" :notice="isNoticeRow(row)" notice-text="知会" />
           </template>
         </el-table-column>
         <el-table-column label="补录" width="80">
@@ -176,7 +168,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260" align="center" header-align="center" fixed="right">
+        <el-table-column label="操作" min-width="180" align="center" header-align="center" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <!-- 知会行：处理/已处理 + 知会详情，不复用审批/下发按钮 -->
@@ -225,8 +217,7 @@
       <div class="record-card" v-for="row in filteredLeaveRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span v-if="isNoticeRow(row)" class="card-status status-notice">知会</span>
-          <span v-else :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <ApprovalStatusCell :status="row.status" :result="row.result" :notice="isNoticeRow(row)" notice-text="知会" />
         </div>
         <div class="card-body">
           <div class="card-row">
@@ -377,12 +368,13 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <el-form-item label="最后半天" v-if="leaveForm.durationType === 'custom'">
-              <el-radio-group v-model="leaveForm.endHalfPeriod" @change="calcLeaveDays">
-                <el-radio label="">整天结束</el-radio>
-                <el-radio label="上午">最后半天（上午）</el-radio>
-                <el-radio label="下午">最后半天（下午）</el-radio>
-              </el-radio-group>
+            <el-form-item label="半天日期" v-if="leaveForm.durationType === 'custom'">
+              <HalfDayDateSelector
+                v-model="leaveForm.halfDayDates"
+                :start-date="toISODate(leaveForm.startDate)"
+                :end-date="toISODate(leaveForm.endDate)"
+                @change="calcLeaveDays"
+              />
             </el-form-item>
             <el-row :gutter="24">
               <el-col :span="12">
@@ -411,6 +403,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { isFinanceDirector, isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WARM_COPY, softenValidation } from '../utils/warmUi'
@@ -437,6 +430,10 @@ import {
   formatDays,
   hasApproverActed
 } from '../utils/oaWorkflowUtils'
+import ApprovalStatusCell from './ApprovalStatusCell.vue'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
+import HalfDayDateSelector from './HalfDayDateSelector.vue'
+import { calcDaysWithHalf, lastHalfPeriod, serializeHalfDates, toISODate } from '../utils/halfDayDates'
 
 const props = defineProps<{
   isAdmin: boolean
@@ -481,7 +478,7 @@ const leaveForm = ref({
   days: '',
   reason: '',
   halfDayPeriod: '',
-  endHalfPeriod: '',
+  halfDayDates: [] as any[],
   approver: '陈东'
 })
 
@@ -490,7 +487,7 @@ const leaveRules = {
   startDate: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
   endDate: [{ required: true, message: '请选择结束日期', trigger: 'change' }],
   days: [{ required: true, message: '请选择开始和结束日期自动计算', trigger: 'change' }],
-  reason: [{ required: true, message: '请输入请假原因', trigger: 'blur' }]
+  reason: [{ required: true, message: '请输入请假原因', trigger: ['blur', 'change'] }, cnTextRule('请假原因', { max: 500 })]
 }
 
 const leaveFormRef = ref()
@@ -500,10 +497,10 @@ const currentUsername = computed(() => {
   return localStorage.getItem('username') || '当前用户'
 })
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+const isLiZhiXin = computed(() => isTopManager())
 
 // 导出按钮仅张海琼可见（财务总监负责导出 OA 办公各类申请表）
-const canExport = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const canExport = computed(() => isFinanceDirector())
 
 const leaveApplicants = computed(() => {
   const applicants = new Set(
@@ -588,6 +585,7 @@ const leaveSubTabs = computed(() => [
 
 // 向父组件同步徽标口径，用于顶部主页签计数
 const leaveBadgePayload = computed(() => ({
+  appliedBadge: appliedLeaveCount.value.returned,
   appliedTotal: appliedLeaveCount.value.total,
   appliedReturned: appliedLeaveCount.value.returned,
   receivedTotal: receivedLeaveCount.value.total,
@@ -616,7 +614,7 @@ const isItemDistributedToMe = (item: any, type: string) =>
 const isMyLeaveApplication = (r: any) => extractRealName(r.applicant) === extractRealName(currentUsername.value)
 
 // 张海琼收到的下发统一下沉到「下发管理」页，她的「我收到的」只保留需要自己审批的
-const isZhangUser = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isZhangUser = computed(() => isFinanceDirector())
 
 const isReceivedLeave = (r: any) => {
   const me = extractRealName(currentUsername.value)
@@ -819,7 +817,8 @@ const submitLeaveApplication = async () => {
           approver: leaveForm.value.approver,
           halfDayPeriod: leaveForm.value.durationType === 'halfDay'
             ? leaveForm.value.halfDayPeriod
-            : (leaveForm.value.durationType === 'custom' && leaveForm.value.endHalfPeriod ? leaveForm.value.endHalfPeriod : null)
+            : (leaveForm.value.durationType === 'custom' ? (lastHalfPeriod(leaveForm.value.halfDayDates) || null) : null),
+          halfDayDates: leaveForm.value.durationType === 'custom' ? serializeHalfDates(leaveForm.value.halfDayDates) : null
         }
         const response = await addLeaveApplication(data)
         if (response.success) {
@@ -849,7 +848,7 @@ const onLeaveDurationChange = () => {
     leaveForm.value.days = ''
   }
   if (leaveForm.value.durationType !== 'halfDay') leaveForm.value.halfDayPeriod = ''
-  if (leaveForm.value.durationType !== 'custom') leaveForm.value.endHalfPeriod = ''
+  if (leaveForm.value.durationType !== 'custom') leaveForm.value.halfDayDates = []
 }
 
 const onLeaveDateChange = () => {
@@ -863,18 +862,12 @@ const onLeaveDateChange = () => {
     calcLeaveDays()
   }
   if (leaveForm.value.durationType !== 'halfDay') leaveForm.value.halfDayPeriod = ''
-  if (leaveForm.value.durationType !== 'custom') leaveForm.value.endHalfPeriod = ''
+  if (leaveForm.value.durationType !== 'custom') leaveForm.value.halfDayDates = []
 }
 
 const calcLeaveDays = () => {
-  if (leaveForm.value.startDate && leaveForm.value.endDate) {
-    const startD = new Date(leaveForm.value.startDate)
-    const endD = new Date(leaveForm.value.endDate)
-    let days = Math.ceil((endD.getTime() - startD.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    // 自定义时段支持"X天半"：最后半天扣 0.5 天（如 9/7~9/10 + 最后半天下午 = 3.5 天）
-    if (leaveForm.value.endHalfPeriod) days -= 0.5
-    leaveForm.value.days = days > 0 ? String(days) : ''
-  }
+  const days = calcDaysWithHalf(toISODate(leaveForm.value.startDate), toISODate(leaveForm.value.endDate), leaveForm.value.halfDayDates)
+  leaveForm.value.days = days > 0 ? String(days) : ''
 }
 
 const handleApprove = (row: any) => {
@@ -896,7 +889,7 @@ const withdrawLeaveAction = async (row: any) => {
     const response = await withdrawLeave(row.id)
     if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
-  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
+  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error(error?.response?.data?.message || error?.message || '撤回失败') } }
 }
 
 const returnLeaveAction = async (row: any) => {
@@ -1070,6 +1063,7 @@ defineExpose({ fetchData })
   white-space: nowrap;
 }
 :deep(.nowrap-cell .cell) { white-space: nowrap; }
+:deep(.el-table .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-tag {
   display: inline-flex;
   align-items: center;

@@ -1,0 +1,27 @@
+{
+  "_comment": "Dependency audit baseline for CI gate (方案A). Only NEW high/critical packages or severity ESCALATION over this baseline will block release. Regenerate with: node scripts/security-audit.js --refresh-baseline",
+  "generatedAt": "2026-12-30T02:15:16.292Z",
+  "packages": {
+    "@vue/server-renderer": "high",
+    "@xmldom/xmldom": "high",
+    "axios": "high",
+    "body-parser": "high",
+    "decode-uri-component": "high",
+    "dompurify": "high",
+    "engine.io": "high",
+    "engine.io-client": "high",
+    "follow-redirects": "high",
+    "mammoth": "high",
+    "minio": "high",
+    "multer": "high",
+    "mysql2": "high",
+    "nodemailer": "high",
+    "proxy-addr": "critical",
+    "query-string": "high",
+    "socket.io-adapter": "high",
+    "source-map-js": "high",
+    "vue": "high",
+    "ws": "high",
+    "xlsx": "high"
+  }
+}

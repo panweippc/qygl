@@ -49,10 +49,10 @@ const form = reactive({
   confirmPassword: ''
 })
 const rules = {
-  oldPassword: [{ required: true, message: '请输入旧密码', trigger: 'blur' }],
+  oldPassword: [{ required: true, message: '请输入旧密码', trigger: ['blur', 'change'] }],
   newPassword: [
-    { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 10, message: '密码长度不能少于10位', trigger: 'blur' },
+    { required: true, message: '请输入新密码', trigger: ['blur', 'change'] },
+    { min: 10, message: '密码长度不能少于10位', trigger: ['blur', 'change'] },
     {
       validator: (_rule: any, value: string, callback: any) => {
         if (!value) return callback()
@@ -62,17 +62,17 @@ const rules = {
         if (!/[^A-Za-z0-9]/.test(value)) return callback(new Error('密码必须包含特殊字符'))
         callback()
       },
-      trigger: 'blur'
+      trigger: ['blur', 'change']
     }
   ],
   confirmPassword: [
-    { required: true, message: '请确认新密码', trigger: 'blur' },
+    { required: true, message: '请确认新密码', trigger: ['blur', 'change'] },
     {
       validator: (_rule: any, value: string, callback: any) => {
         if (value !== form.newPassword) callback(new Error('两次输入的密码不一致'))
         else callback()
       },
-      trigger: 'blur'
+      trigger: ['blur', 'change']
     }
   ]
 }

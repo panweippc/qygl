@@ -113,12 +113,13 @@
           </el-radio-group>
         </el-form-item>
 
-        <el-form-item label="最后半天" v-if="form.durationType === 'custom'">
-          <el-radio-group v-model="form.endHalfPeriod" @change="calcDays">
-            <el-radio label="">整天结束</el-radio>
-            <el-radio label="上午">最后半天（上午）</el-radio>
-            <el-radio label="下午">最后半天（下午）</el-radio>
-          </el-radio-group>
+        <el-form-item label="半天日期" v-if="form.durationType === 'custom'">
+          <HalfDayDateSelector
+            v-model="form.halfDayDates"
+            :start-date="form.startDate"
+            :end-date="form.endDate"
+            @change="calcDays"
+          />
         </el-form-item>
 
         <el-form-item label="出差天数">
@@ -374,7 +375,7 @@
 
 
               <el-timeline-item 
-                v-if="form.estimatedCost >= 5000" 
+                v-if="totalCost >= 5000"
                 type="warning" 
                 :hollow="true"
               >
@@ -444,6 +445,9 @@ import { ElMessage } from 'element-plus';
 import { User, UserFilled, CircleCheck, Plus, Delete } from '@element-plus/icons-vue';
 import { createBusinessTrip } from '@/services/workflow';
 import { getEmployees, uploadAttachmentFiles, getBusinessTrips, resubmitBusinessTrip } from '@/services/api';
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
+import HalfDayDateSelector from '../components/HalfDayDateSelector.vue'
+import { calcDaysWithHalf, lastHalfPeriod, serializeHalfDates, parseHalfDates, fromLegacyHalfPeriod } from '../utils/halfDayDates'
 
 const router = useRouter()
 const route = useRoute();
@@ -475,7 +479,7 @@ const form = reactive({
   endDate: '',
   days: '',
   halfDayPeriod: '',
-  endHalfPeriod: '',
+  halfDayDates: [] as any[],
   purpose: '',
   itinerary: [] as any[],
   costBreakdown: {
@@ -495,7 +499,7 @@ const form = reactive({
 
 const rules = {
   destination: [
-    { required: true, message: '请输入出差目的地', trigger: 'blur' }
+    { required: true, message: '请输入出差目的地', trigger: ['blur', 'change'] }, cnTextRule('出差目的地', { max: 200 })
   ],
   approver: [
     { required: true, message: '请选择审批人', trigger: 'change' }
@@ -507,13 +511,10 @@ const rules = {
     { required: true, message: '请选择结束日期', trigger: 'change' }
   ],
   purpose: [
-    { required: true, message: '请输入出差目的', trigger: 'blur' }
+    { required: true, message: '请输入出差目的', trigger: ['blur', 'change'] }, cnTextRule('出差事由', { max: 500 })
   ],
   transport: [
     { required: true, message: '请选择交通方式', trigger: 'change' }
-  ],
-  accompanyPersons: [
-    { required: true, message: '请选择同行人员', trigger: 'change' }
   ],
   supplementaryReason: [
     {
@@ -521,8 +522,9 @@ const rules = {
         if (form.isSupplementary && !value) cb(new Error('开启补录时必须填写补录说明'))
         else cb()
       },
-      trigger: 'blur'
-    }
+      trigger: ['blur', 'change']
+    },
+    cnTextRule('补录说明', { max: 500 })
   ]
 };
 
@@ -538,7 +540,7 @@ const onDurationTypeChange = () => {
     form.days = ''
   }
   if (form.durationType !== 'halfDay') form.halfDayPeriod = ''
-  if (form.durationType !== 'custom') form.endHalfPeriod = ''
+  if (form.durationType !== 'custom') form.halfDayDates = []
 }
 
 const onDateChange = () => {
@@ -554,16 +556,8 @@ const onDateChange = () => {
 }
 
 const calcDays = () => {
-  if (form.startDate && form.endDate) {
-    const startD = new Date(form.startDate)
-    const endD = new Date(form.endDate)
-    let days = Math.ceil((endD.getTime() - startD.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    // 自定义时段支持"X天半"：最后半天扣 0.5 天（如 9/7~9/10 + 最后半天下午 = 3.5 天）
-    if (form.endHalfPeriod) days -= 0.5
-    form.days = days > 0 ? String(days) : ''
-  } else {
-    form.days = ''
-  }
+  const days = calcDaysWithHalf(form.startDate, form.endDate, form.halfDayDates)
+  form.days = days > 0 ? String(days) : ''
 }
 
 const totalCost = computed(() => {
@@ -593,6 +587,31 @@ const loadForEdit = async () => {
         }
         for (const key of Object.keys(form)) {
           if (camel[key] !== undefined && camel[key] !== null) form[key] = camel[key]
+        }
+        // 同行人员：数据库存 JSON 字符串（如 '["6","7"]'），el-select multiple 需要数字 id 数组才能回显标签
+        const parseJson = (v: any, fallback: any) => {
+          if (Array.isArray(v) || (v && typeof v === 'object')) return v
+          if (typeof v === 'string' && v.trim()) {
+            try { return JSON.parse(v) } catch (e) { return fallback }
+          }
+          return fallback
+        }
+        const companions = parseJson(rec.accompany_persons ?? camel.accompanyPersons, [])
+        form.accompanyPersons = (Array.isArray(companions) ? companions : [])
+          .map((x: any) => Number(x))
+          .filter((x: number) => !isNaN(x))
+        // 费用明细：数据库为 JSON 字符串，需解析为对象并与默认结构合并
+        const cb = parseJson(rec.cost_breakdown ?? camel.costBreakdown, null)
+        if (cb && typeof cb === 'object' && !Array.isArray(cb)) {
+          form.costBreakdown = { ...form.costBreakdown, ...cb }
+        }
+        // 行程明细：数据库为 JSON 字符串，需解析为数组
+        const it = parseJson(rec.itinerary ?? camel.itinerary, null)
+        if (Array.isArray(it)) form.itinerary = it
+        // 半天日期多选回填：优先 halfDayDates，兼容旧版「最后半天」halfDayPeriod
+        form.halfDayDates = parseHalfDates(rec.halfDayDates ?? camel.halfDayDates)
+        if (!form.halfDayDates.length) {
+          form.halfDayDates = fromLegacyHalfPeriod(form.endDate, rec.halfDayPeriod ?? form.halfDayPeriod)
         }
         // 审批人：表单存员工 id，接口返回姓名（rec.approver 为姓名字符串）
         if (rec.approver) {
@@ -635,10 +654,12 @@ const submitForm = async () => {
         }
         const submitData = {
           ...form,
+          estimatedCost: totalCost.value,
           days: form.days || '1',
           halfDayPeriod: form.durationType === 'halfDay'
             ? form.halfDayPeriod
-            : (form.durationType === 'custom' && form.endHalfPeriod ? form.endHalfPeriod : null),
+            : (form.durationType === 'custom' ? (lastHalfPeriod(form.halfDayDates) || null) : null),
+          halfDayDates: form.durationType === 'custom' ? serializeHalfDates(form.halfDayDates) : null,
           applicantId: currentUser.value.id,
           applicantName: currentUser.value.name,
           approverId: form.approver,

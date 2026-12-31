@@ -13,10 +13,13 @@
  *     --keep-monthly-sales  = 留月报+销售，清其余 20 张 + 归 1
  *
  * --keep 可选模块名（逗号分隔）：
- *   monthly 月报        -> weeklyreports（1 张）
- *   sales   销售相关    -> 销售漏斗 8 表 + 成交项目 closing_projects（共 9 张）
- *   例：--keep=monthly          保留月报，清其余 29 张
- *       --keep=monthly,sales    保留月报+销售，清其余 20 张
+ *   monthly  月报            -> weeklyreports（1 张）
+ *   sales    销售相关        -> 销售漏斗 8 表 + 成交项目 closing_projects（共 9 张）
+ *   customer 客户跟进/生命周期 -> customer_activities, customer_status_logs（2 张）
+ *   visit    客户拜访        -> visit_records, visit_customer_aliases（2 张）
+ *   例：--keep=monthly                    保留月报，清其余 29 张
+ *       --keep=monthly,sales              保留月报+销售，清其余 20 张
+ *       --keep=monthly,sales,customer,visit --reset-codes 保留月报+销售+客户+拜访，清其余 16 张 + 归 1
  *   不传 --keep 则全清 30 张。
  *
  * 当前清理范围（共 30 张表，按模块分组；application_code_sequences 不在表数组内）：
@@ -145,7 +148,9 @@ const KEEP_GROUPS = {
     'sales_intention_funnel', 'sales_key_funnel', 'sales_deal_customers',
     'sales_project_analysis', 'sales_project_key_persons', 'sales_project_competitors',
     'sales_project_visit_records', 'sales_table_versions', 'closing_projects'
-  ]
+  ],
+  customer: ['customer_activities', 'customer_status_logs'],
+  visit: ['visit_records', 'visit_customer_aliases']
 }
 
 // 六类编号序列（与 server/utils/applicationCode.js 的 CODE_META 一致）

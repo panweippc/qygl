@@ -140,21 +140,12 @@
       </div>
     </el-dialog>
 
-    <!-- 时段温柔提醒：到点弹一条轻量浮层，可关闭，不占固定版面（按当天时段去重，不打扰） -->
-    <transition name="warm-fade">
-      <div v-if="softReminder" class="warm-reminder" role="status">
-        <span class="warm-reminder-ico">{{ softReminder.ico }}</span>
-        <span class="warm-reminder-text">{{ softReminder.text }}</span>
-        <button type="button" class="warm-reminder-close" @click="dismissSoftReminder">×</button>
-      </div>
-    </transition>
-
     <DashboardFooter />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import DashboardHeader from '../components/DashboardHeader.vue'
 import DashboardSidebar from '../components/DashboardSidebar.vue'
@@ -185,35 +176,6 @@ const TIER_LABELS: Record<string, string> = {
 }
 const tierLabel = computed(() => TIER_LABELS[roleTier.value] || '普通员工')
 
-// ---------- 时段温柔提醒（纯前端，不碰统计） ----------
-// 11:30 饭点 / 18:00 收工，到点轻弹一次，按当天+时段去重，可关闭
-const softReminder = ref<{ ico: string; text: string } | null>(null)
-const REMINDER_KEY = 'warm_home_reminder'
-function checkSoftReminder() {
-  try {
-    const now = new Date()
-    const h = now.getHours(), m = now.getMinutes()
-    const day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
-    let shown: Record<string, string> = {}
-    try { shown = JSON.parse(localStorage.getItem(REMINDER_KEY) || '{}') || {} } catch { /* ignore */ }
-    let key = '', ico = '', text = ''
-    if (h === 11 && m >= 30 && m <= 59) {
-      key = day + '_noon'; ico = '🍚'
-      text = '到饭点啦，先放下手头的事，好好吃顿饭再继续～'
-    } else if (h >= 18 && h <= 20) {
-      key = day + '_eve'; ico = '🌆'
-      text = '辛苦了一天，忙完记得早点收工，适当休息～'
-    }
-    if (key && shown[key] !== '1') {
-      shown[key] = '1'
-      localStorage.setItem(REMINDER_KEY, JSON.stringify(shown))
-      softReminder.value = { ico, text }
-      setTimeout(() => { if (softReminder.value) softReminder.value = null }, 2000)
-    }
-  } catch { /* 提醒失败不影响首页 */ }
-}
-function dismissSoftReminder() { softReminder.value = null }
-
 // ---------- 待办概览（对接真实业务审批数据） ----------
 const summary = ref({
   myTotal: 0, myPending: 0, myApproved: 0, myRejected: 0,
@@ -243,13 +205,17 @@ const todoStats = computed(() => {
   ]
 })
 
-// 待办卡片跳转审批中心：待我审批 → 我收到的；我发起的 → 我申请的；待处理的 → 下发单据；其余默认
+// 待办卡片跳转审批中心：待我审批 → 自动定位到第一个有待我审批的页签「我收到的」；我发起的 → 我申请的；待处理的 → 下发单据；其余默认
 const goOa = (label?: string) => {
   if (label === '待处理的') {
     router.push('/oa-office?tab=distributed')
     return
   }
-  const subTab = label === '待我审批' ? 'received' : label === '我发起的' ? 'applied' : ''
+  if (label === '待我审批') {
+    router.push('/oa-office?subTab=received&fromTodo=1')
+    return
+  }
+  const subTab = label === '我发起的' ? 'applied' : ''
   router.push(subTab ? `/oa-office?subTab=${subTab}` : '/oa-office')
 }
 
@@ -355,18 +321,12 @@ const loadSummary = async () => {
   }
 }
 
-let reminderTimer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   // 校正角色（登录流程可能漏写 role），再加载角色化数据
   await guard.refresh()
   loadContactsData()
   loadSummary()
-  // 时段温柔提醒：进入即查一次，之后每分钟检查（不占版面、按当天时段去重）
-  checkSoftReminder()
-  reminderTimer = setInterval(checkSoftReminder, 60000)
 })
-// 离开首页清理定时器
-onUnmounted(() => { if (reminderTimer) clearInterval(reminderTimer) })
 
 const loadContactsData = async () => {
   try {
@@ -748,38 +708,4 @@ function progressTagType(p: number): 'info' | 'warning' | 'success' {
 .content::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.6); border-radius: 4px; }
 .content::-webkit-scrollbar-thumb { background: rgba(59, 130, 246, 0.5); border-radius: 4px; }
 .content::-webkit-scrollbar-thumb:hover { background: rgba(59, 130, 246, 0.7); }
-
-/* ===== 时段温柔提醒 ===== */
-.warm-reminder {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 3000;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  max-width: 340px;
-  padding: 0.75rem 0.9rem;
-  background: #0b2f59;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, .2);
-  border-radius: 12px;
-  box-shadow: 0 10px 32px rgba(6, 28, 58, .35);
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-.warm-reminder-ico { font-size: 20px; flex: 0 0 auto; }
-.warm-reminder-text { flex: 1; }
-.warm-reminder-close {
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, .75);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 2px;
-}
-.warm-reminder-close:hover { color: #fff; }
-.warm-fade-enter-active, .warm-fade-leave-active { transition: opacity .3s, transform .3s; }
-.warm-fade-enter-from, .warm-fade-leave-to { opacity: 0; transform: translateY(12px); }
 </style>

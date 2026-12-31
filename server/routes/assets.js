@@ -6,6 +6,7 @@ import multer from 'multer';
 import xlsx from 'xlsx';
 import { createOperationLog, getRecordBefore, getOperator } from '../utils/audit.js';
 import { captureSnapshot, recordDeletion, resolveModule } from '../utils/recycleBin.js';
+import { parsePagination } from '../utils/pagination.js';
 import { computeNextRun, generateInventoryFromPlan, runDueInventoryPlans } from '../utils/inventoryPlan.js';
 const router = express.Router();
 const __filename = fileURLToPath(import.meta.url);
@@ -38,8 +39,7 @@ router.get('/assets', async (req, res) => {
       `SELECT COUNT(*) AS total FROM assets a LEFT JOIN asset_categories c ON a.categoryId = c.id${whereSql}`,
       params
     );
-    const p = Math.max(1, parseInt(page, 10) || 1);
-    const ps = Math.min(200, Math.max(1, parseInt(pageSize, 10) || 10));
+const { page: p, pageSize: ps } = parsePagination(req.query, { defaultSize: 10 });
     const paginate = page !== undefined && pageSize !== undefined;
     let rows = [];
     if (total > 0) {

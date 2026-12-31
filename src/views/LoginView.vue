@@ -21,12 +21,15 @@
       <div class="info-content">
         <!-- 季节飘落粒子（随四季主题自动联动） -->
         <div class="season-particles" aria-hidden="true">
+          <div v-if="isStorm" class="storm-flash"></div>
           <span
             v-for="(p, i) in seasonParticles"
             :key="'sp' + i"
             class="season-p"
+            :class="p.cls"
             :style="p.style"
-          >{{ p.char }}</span>
+            v-html="p.html || p.char"
+          ></span>
         </div>
 
         <!-- 今日生活面板：时段问候 + 日期天气 + 松弛一句 + 关怀 + 倒数 + 今日宜/忌/幸运色/打卡 -->
@@ -326,10 +329,10 @@
           <span class="status-dot"></span>
           <span class="status-text">{{ appStatus.text }}<template v-if="appStatus.version"> · {{ appStatus.version }}</template></span>
         </div>
-        <!-- 输入用户名即显现专属欢迎（手绘暖阳图标，按人差异化） -->
-        <div v-if="welcomeLineText" class="welcome-live">
-          <span class="welcome-ico" v-html="WELCOME_SVG"></span>
-          <span>{{ welcomeLineText }}</span>
+        <!-- 输入用户名即显现专属欢迎（时段问候 + 精简短句，去图标） -->
+        <div v-if="welcomeLineText.greet" class="welcome-live">
+          <span class="welcome-main">{{ welcomeLineText.greet }}</span>
+          <span class="welcome-tail">· {{ welcomeLineText.tail }}</span>
         </div>
       </div>
 
@@ -439,7 +442,7 @@ import { getLunarFestivals } from '../utils/lunarFestival'
 import {
   greetByHour, softQuote, todayYi, todayJi, luckyColor, monthCheckin,
   weekdayCare, weatherCare, randomWhisper, drawFortune, welcomeLine,
-  WELCOME_SVG, TOAST_CHECK_SVG, SKINS, SEASON_ART, autoSkinKey, softenValidation
+  SKINS, SEASON_ART, autoSkinKey, softenValidation, weatherParticle, snowflakeSvg
 } from '../utils/warmUi'
 import AnnouncementPublicReads from '../components/AnnouncementPublicReads.vue'
 import ChangelogHistoryDialog from '../components/ChangelogHistoryDialog.vue'
@@ -550,34 +553,73 @@ const containerStyle = computed(() => ({
   '--skin-glow': activeSkin.value.glow,
   '--skin-btn': activeSkin.value.btn,
 }))
-// 季节飘落粒子（花瓣/光泡/落叶/雪花/灯笼）
+// 雷阵雨偶发闪光
+const isStorm = computed(() => weatherParticle(weather.value?.code) === 'storm')
+// 飘落粒子：季节定色系、实时天气定粒子（天气未取到时回退季节自带粒子）
 const seasonParticles = computed(() => {
   const s = activeSkin.value
-  if (s.particle === 'none') return []
-  return Array.from({ length: 22 }, (_, i) => {
+  const kind = weatherParticle(weather.value?.code) || s.particle
+  if (kind === 'none') return []
+  // 粒子密度对齐增强版预览（雷/雨最密、晴光斑与雪花次之、薄雾最少）
+  const count = kind === 'rain' || kind === 'storm' ? 96
+    : kind === 'sunbeam' ? 44 : kind === 'fog' ? 24 : 40
+  return Array.from({ length: count }, (_, i) => {
     const seed = (n: number) => {
       const v = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453
       return v - Math.floor(v)
     }
     const size = 8 + Math.round(seed(1) * 11)
+    const fast = kind === 'rain' || kind === 'storm'
     const style: Record<string, string> = {
       left: (seed(2) * 100).toFixed(1) + '%',
-      animationDuration: (7 + seed(3) * 9).toFixed(1) + 's',
-      animationDelay: (-seed(4) * 16).toFixed(1) + 's',
+      animationDuration: (fast ? 1.8 + seed(3) * 1.6 : 7 + seed(3) * 9).toFixed(1) + 's',
+      animationDelay: (-(fast ? 4 : 16) * seed(4)).toFixed(1) + 's',
     }
     let char = ''
-    if (s.particle === 'lantern') {
+    let html = ''
+    let cls = ''
+    if (kind === 'snow') {
+      // 真实六角雪花 SVG，替代原先的白色圆点
+      html = snowflakeSvg(size + 6, i % 2)
+      cls = 'sp-snow'
+      style.opacity = (0.55 + seed(5) * 0.4).toFixed(2)
+    } else if (kind === 'rain' || kind === 'storm') {
+      cls = 'sp-rain'
+      style.width = '1.5px'
+      style.height = (16 + Math.round(seed(1) * 16)) + 'px'
+      style.background = 'linear-gradient(180deg, rgba(205,232,255,0), rgba(205,232,255,.85))'
+    } else if (kind === 'sunbeam') {
+      cls = 'sp-sunbeam'
+      style.width = size + 'px'
+      style.height = size + 'px'
+      style.background = 'radial-gradient(circle, rgba(255,223,128,.9), rgba(255,215,110,0) 70%)'
+      style.boxShadow = '0 0 12px rgba(255,215,110,.75)'
+      style.opacity = (0.45 + seed(5) * 0.45).toFixed(2)
+    } else if (kind === 'softbubble') {
+      cls = 'sp-softbubble'
+      style.width = (size + 4) + 'px'
+      style.height = (size + 4) + 'px'
+      style.border = '1px solid rgba(255,255,255,.45)'
+      style.background = 'radial-gradient(circle, rgba(255,255,255,.16), rgba(255,255,255,0) 70%)'
+    } else if (kind === 'fog') {
+      cls = 'sp-fog'
+      style.width = (70 + Math.round(seed(1) * 80)) + 'px'
+      style.height = (26 + Math.round(seed(5) * 20)) + 'px'
+      style.background = 'radial-gradient(ellipse, rgba(225,238,252,.3), rgba(225,238,252,0) 70%)'
+      style.top = (20 + seed(2) * 60).toFixed(1) + '%'
+    } else if (kind === 'lantern') {
       style.fontSize = (size + 8) + 'px'
       char = '🏮'
     } else {
+      // 季节自带粒子：花瓣 / 光泡 / 落叶
       style.width = size + 'px'
-      style.height = (s.particle === 'petal' || s.particle === 'leaf' ? size * 0.72 : size) + 'px'
+      style.height = (kind === 'petal' || kind === 'leaf' ? size * 0.72 : size) + 'px'
       style.background = s.pcolor
-      style.borderRadius = s.particle === 'petal' ? '70% 20% 70% 20%'
-        : s.particle === 'leaf' ? '0 70% 0 70%' : '50%'
-      if (s.particle === 'bubble') style.border = '1px solid ' + s.pcolor
+      style.borderRadius = kind === 'petal' ? '70% 20% 70% 20%'
+        : kind === 'leaf' ? '0 70% 0 70%' : '50%'
+      if (kind === 'bubble') style.border = '1px solid ' + s.pcolor
     }
-    return { style, char }
+    return { style, char, html, cls }
   })
 })
 // ===== 每日鼓励语：内置寄语数组，按当天序号确定（全员当天一致），零外链 =====
@@ -1100,13 +1142,13 @@ const generateCaptcha = async () => {
 // 校验时机：输入过程不触发（validate-event=false），仅在点击登录时统一校验
 const loginRules = {
   username: [
-    { required: true, message: softenValidation('请输入用户名'), trigger: 'blur' }
+    { required: true, message: softenValidation('请输入用户名'), trigger: ['blur', 'change'] }
   ],
   password: [
-    { required: true, message: softenValidation('请输入密码'), trigger: 'blur' }
+    { required: true, message: softenValidation('请输入密码'), trigger: ['blur', 'change'] }
   ],
   captcha: [
-    { required: true, message: softenValidation('请输入验证码'), trigger: 'blur' }
+    { required: true, message: softenValidation('请输入验证码'), trigger: ['blur', 'change'] }
   ]
 }
 
@@ -1133,6 +1175,11 @@ const handleLogin = async () => {
       localStorage.setItem('token', response.token || `session-${user.id}-${Date.now()}`)
       localStorage.setItem('userId', user.id.toString())
       localStorage.setItem('username', user.username)
+      // 等保口令有效期：记录最近改密时间与有效期，供系统内到期前提醒实时计算
+      const pwdStatus = response.passwordStatus || user.passwordStatus || {}
+      localStorage.setItem('passwordChangedAt', user.password_changed_at || '')
+      localStorage.setItem('passwordMaxAgeDays', String(pwdStatus.maxAgeDays || 90))
+      localStorage.setItem('passwordWarnDays', String(pwdStatus.warnDays || 5))
 
       // 立即按新账号刷新通知（弹窗助手/消息中心角标），避免残留上一账号的未读数
       notificationStore.load()
@@ -1173,18 +1220,14 @@ const handleLogin = async () => {
       // E8: 启用会话空闲超时检测
       startIdleDetector()
 
-      // 登录成功个性化问候：渐变对勾徽章 + 时段动态 + 用户名（转义防注入）
-      const safeName = String(user.name || user.username || '').replace(/[&<>"']/g, ch => (
-        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] || ch
-      ))
-      ElMessage({
-        type: 'success',
-        dangerouslyUseHTMLString: true,
-        message: `<span style="display:inline-flex;align-items:center;gap:8px"><span style="width:22px;height:22px;display:inline-flex">${TOAST_CHECK_SVG}</span><span>${greetByHour()}，${safeName}，今天也辛苦啦</span></span>`,
-        duration: 1000
-      })
-
-      router.push('/');
+      // 首次登录强制改密：新账号/被重置密码的账号登录后先到改密页，改密成功才可进入系统
+      if (response.mustChangePassword || user.mustChangePassword) {
+        localStorage.setItem('mustChangePassword', '1')
+        router.push('/change-password')
+      } else {
+        localStorage.removeItem('mustChangePassword')
+        router.push('/');
+      }
     } else {
       // 登录失败：验证码 token 已一次性消费，刷新并重输
       ElMessage.error(response.message || '用户名或密码错误');

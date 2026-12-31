@@ -34,7 +34,9 @@ function readAlerts(limit = 500) {
 
 // 获取安全告警列表
 router.get('/security-alerts', requireRole('系统管理员', '总经理'), (req, res) => {
-  const limit = parseInt(req.query.limit) || 500;
+  // 分页参数收敛：clamp 到 1–500，非法值回退默认 500，杜绝 NaN 与无上限
+  const rawLimit = parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 500;
   const level = req.query.level || '';
   let alerts = readAlerts(limit);
   if (level) alerts = alerts.filter(a => a.level === level);

@@ -123,9 +123,17 @@ export const sectionsFromReport = (content: string, plan: string): MonthlyReport
   }
 }
 
-export const nonEmptySections = (s: MonthlyReportSections): { key: keyof MonthlyReportSections; title: string; content: string }[] => {
-  return (Object.keys(SECTION_TITLES) as (keyof MonthlyReportSections)[])
-    .map((key) => ({ key, title: SECTION_TITLES[key], content: (s[key] || '').trim() }))
+// 详情展示：按报告类型输出非空栏目（标题去掉中文序号前缀，与历史列表展示口径一致）
+export const nonEmptySections = (
+  s: MonthlyReportSections,
+  type: ReportType = 'monthly'
+): { key: keyof MonthlyReportSections; title: string; content: string }[] => {
+  return sectionDefs(type)
+    .map((def) => ({
+      key: def.key,
+      title: def.label.replace(/^[一二三四五]、/, ''),
+      content: (s[def.key] || '').trim()
+    }))
     .filter((sec) => sec.content)
 }
 

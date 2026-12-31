@@ -1,4 +1,5 @@
 import { useRoute } from 'vue-router'
+import { isPrivilegedRole } from '../utils/userCapabilities'
 
 const parentPathMap: Record<string, string> = {
   '/project-detail': '/closing-project',
@@ -7,13 +8,7 @@ const parentPathMap: Record<string, string> = {
 // 判断当前用户是否为管理员/总经理等高级角色（这些角色对所有按钮权限默认放行）
 function isPrivilegedUser(): boolean {
   try {
-    const role = String(localStorage.getItem('role') || '').toLowerCase()
-    const roleName = String(localStorage.getItem('roleName') || '').toLowerCase()
-    const username = String(localStorage.getItem('username') || '')
-    const privilegedRoles = ['admin', 'gm', 'ceo', 'general_manager', '系统管理员', '总经理']
-    if (privilegedRoles.some(r => role.includes(r) || roleName.includes(r))) return true
-    if (username === '李智鑫' || username.includes('admin')) return true
-    return false
+    return isPrivilegedRole()
   } catch {
     return false
   }

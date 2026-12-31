@@ -7,6 +7,7 @@ const router = express.Router();
 
 import { getRealName } from '../utils/identity.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
 
 // 各 OA 申请表：表名 / 类型标识 / 申请人字段（会议用 organizer，出差与项目用 applicant_name）
 const DEFS = [
@@ -31,10 +32,7 @@ const isManagerUser = async (req) => {
       [name]
     );
     if (emp.length === 0) return false;
-    const roleName = emp[0].roleName || '';
-    const position = String(emp[0].position || '');
-    if (['系统管理员', '总经理', '业务中心经理', '技术部经理'].includes(roleName) || /总经理/.test(position)) return true;
-    return false;
+    return hasCapability('viewAllBusinessTrip', emp[0].roleName || '', name, String(emp[0].position || ''));
   } catch (e) { return false; }
 };
 

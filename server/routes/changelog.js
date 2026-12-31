@@ -13,6 +13,7 @@
 import express from 'express';
 import { verifyPassword } from '../utils/security.js';
 import { createOperationLog } from '../utils/audit.js';
+import { isBuiltinAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
@@ -32,8 +33,8 @@ async function requireAdminCredential(req, res, next) {
     if (!user || !pwd) {
       return res.status(400).json({ success: false, message: '请输入管理员账号和密码' });
     }
-    // 管理员账号唯一确定：用户名「管理员」或「admin」（users 表无 role 列，勿查 role）
-    const isAdmin = user === '管理员' || user.toLowerCase() === 'admin';
+// 管理员账号唯一确定：统一走 isBuiltinAdmin 入口（users 表无 role 列，勿查 role）
+const isAdmin = isBuiltinAdmin(user);
     if (!isAdmin) {
       return res.status(403).json({ success: false, message: '仅系统管理员可维护更新日志' });
     }

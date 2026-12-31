@@ -7,7 +7,10 @@ import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { nextApplicationCode } from '../utils/applicationCode.js';
+import { check, firstError } from '../utils/validate.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
+import { normalizePersonName } from '../utils/approverName.js';
 
 // 会议审批：仅当前审批人或管理角色可操作
 const isManagerUser = async (req) => {
@@ -23,7 +26,7 @@ const isManagerUser = async (req) => {
     if (emp.length === 0) return false;
     const roleName = emp[0].roleName || '';
     const position = String(emp[0].position || '');
-    if (['系统管理员', '总经理', '行政经理', '办公室主任'].includes(roleName) || /总经理/.test(position)) return true;
+    if (hasCapability('manageMeetings', roleName, name, position)) return true;
     return false;
   } catch (e) { return false; }
 };
@@ -48,7 +51,8 @@ router.post('/meetings/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM meetings WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '会议申请不存在' });
-    if (rec.organizer !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.organizer);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }
@@ -154,9 +158,15 @@ router.post('/meetings', async (req, res) => {
   if (!organizer) {
     return res.status(401).json({ success: false, message: '未登录，无法发起会议' });
   }
-  if (!title) {
-    return res.status(400).json({ success: false, message: '会议标题不能为空' });
-  }
+if (!title) {
+return res.status(400).json({ success: false, message: '会议标题不能为空' });
+}
+const vErr = firstError(
+check.cnText(title, '会议主题', { required: true, min: 2, max: 200 }),
+check.cnText(location, '会议地点', { required: false, min: 2, max: 200 }),
+check.cnText(agenda, '会议议程', { required: false, min: 2, max: 2000 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
   // 事后补录：开启时补录说明必填，保证审计可追溯
   const supp = isSupplementary === true || isSupplementary === 1 || isSupplementary === '1';
   if (supp && !supplementaryReason) {

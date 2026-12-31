@@ -654,13 +654,13 @@ const generateCaptcha = async () => {
 // 校验时机：输入过程不触发（validate-event=false），仅在点击登录时统一校验
 const loginRules = {
   username: [
-    { required: true, message: '请输入用户名', trigger: 'blur' }
+    { required: true, message: '请输入用户名', trigger: ['blur', 'change'] }
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' }
+    { required: true, message: '请输入密码', trigger: ['blur', 'change'] }
   ],
   captcha: [
-    { required: true, message: '请输入验证码', trigger: 'blur' }
+    { required: true, message: '请输入验证码', trigger: ['blur', 'change'] }
   ]
 }
 

@@ -7,9 +7,12 @@ import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { nextApplicationCode } from '../utils/applicationCode.js';
+import { check, firstError } from '../utils/validate.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
+import { normalizePersonName } from '../utils/approverName.js';
 
-// 请假审批：仅当前审批人或管理角色可操作
+// 请假审批：仅当前审批人或管理角色可操作（统一走角色能力判定）
 const isManagerUser = async (req) => {
   try {
     const { pool } = req.app.locals;
@@ -21,10 +24,7 @@ const isManagerUser = async (req) => {
       [name]
     );
     if (emp.length === 0) return false;
-    const roleName = emp[0].roleName || '';
-    const position = String(emp[0].position || '');
-    if (['系统管理员', '总经理', '人事经理', '人事专员', '部门经理'].includes(roleName) || /总经理/.test(position)) return true;
-    return false;
+    return hasCapability('viewAllAttendance', emp[0].roleName || '', name, String(emp[0].position || ''));
   } catch (e) { return false; }
 };
 
@@ -49,7 +49,8 @@ router.post('/leave-applications/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM leave_applications WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '请假申请不存在' });
-    if (rec.applicant !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.applicant);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }
@@ -153,15 +154,20 @@ router.get('/leave-applications/:id', async (req, res) => {
 
 // 提交请假申请
 router.post('/leave-applications', async (req, res) => {
-  const { leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, isSupplementary, supplementaryReason } = req.body;
+  const { leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, halfDayDates, isSupplementary, supplementaryReason } = req.body;
   // 安全加固：申请人身份一律从 JWT token 解析，忽略请求体 applicant，防伪造
   const applicant = getRealName(req);
   if (!applicant) {
     return res.status(401).json({ success: false, message: '未登录，无法提交申请' });
   }
-  if (!leaveType || !startDate || !endDate) {
-    return res.status(400).json({ success: false, message: '请假类型和日期不能为空' });
-  }
+if (!leaveType || !startDate || !endDate) {
+return res.status(400).json({ success: false, message: '请假类型和日期不能为空' });
+}
+const vErr = firstError(
+check.cnText(reason, '请假原因', { required: false, min: 2, max: 500 }),
+check.cnText(supplementaryReason, '补录说明', { required: false, min: 2, max: 500 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
   // 业务规则：请假必须有审批人（leave_applications.approver 为 NOT NULL），缺省时返回明确 400 而非 500
   if (!approver) {
     return res.status(400).json({ success: false, message: '请指定审批人' });
@@ -176,8 +182,8 @@ router.post('/leave-applications', async (req, res) => {
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const applicationCode = await nextApplicationCode(pool, 'leave');
     const [ins] = await pool.execute(
-      'INSERT INTO leave_applications (application_code, applicant, leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [applicationCode, applicant, leaveType, startDate, endDate, days, reason, approver, attachments || null, halfDayPeriod || null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
+      'INSERT INTO leave_applications (application_code, applicant, leaveType, startDate, endDate, days, reason, approver, attachments, halfDayPeriod, halfDayDates, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [applicationCode, applicant, leaveType, startDate, endDate, days, reason, approver, attachments || null, halfDayPeriod || null, typeof halfDayDates === 'string' ? halfDayDates : (Array.isArray(halfDayDates) ? JSON.stringify(halfDayDates) : null), supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
 
     // approver 已校验非空，直接发通知与审批记录

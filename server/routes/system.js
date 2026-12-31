@@ -2,6 +2,7 @@ import express from 'express';
 import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
 import { requireRole } from '../middleware/auth.js';
 import verifyAdminPassword from '../middleware/verifyAdminPassword.js';
+import { check, firstError } from '../utils/validate.js';
 const router = express.Router();
 
 // 系统管理接口仅限管理员/总经理等管理角色
@@ -43,9 +44,15 @@ router.post('/roles', requireRole(...ADMIN_ROLES), verifyAdminPassword, async (r
   const { pool } = req.app.locals;
   const { name, code, description, status } = req.body;
   try {
-    if (!name || !code) {
-      return res.status(400).json({ success: false, message: '角色名称和编码不能为空' });
-    }
+if (!name || !code) {
+return res.status(400).json({ success: false, message: '角色名称和编码不能为空' });
+}
+const vErr = firstError(
+check.cnText(name, '角色名称', { min: 2, max: 50 }),
+check.code(code, '角色编码', { max: 64, space: true }),
+check.strOptional(description, '角色说明', 200)
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
 
     const [existingRoles] = await pool.execute('SELECT * FROM roles WHERE code = ?', [code]);
     if (existingRoles.length > 0) {
@@ -68,10 +75,16 @@ router.post('/roles', requireRole(...ADMIN_ROLES), verifyAdminPassword, async (r
 
 // 更新角色
 router.put('/roles/:id', requireRole(...ADMIN_ROLES), async (req, res) => {
-  const { pool } = req.app.locals;
-  const { id } = req.params;
-  const { name, code, description, status } = req.body;
-  try {
+const { pool } = req.app.locals;
+const { id } = req.params;
+const { name, code, description, status } = req.body;
+const vErr = firstError(
+check.cnText(name, '角色名称', { required: false, min: 2, max: 50 }),
+check.code(code, '角色编码', { required: false, max: 64, space: true }),
+check.strOptional(description, '角色说明', 200)
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
+try {
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const newStatus = status || '启用';
 
@@ -183,9 +196,14 @@ router.get('/menus/:id', async (req, res) => {
 
 // 创建菜单
 router.post('/menus', requireRole(...ADMIN_ROLES), async (req, res) => {
-  const { pool } = req.app.locals;
-  const { parentId, name, path, component, icon, sort, status } = req.body;
-  try {
+const { pool } = req.app.locals;
+const { parentId, name, path, component, icon, sort, status } = req.body;
+const vErr = firstError(
+check.cnText(name, '菜单名称', { min: 2, max: 50 }),
+check.code(path, '菜单路径', { required: false, slash: true, max: 200 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
+try {
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const [result] = await pool.execute(
       'INSERT INTO menus (parentId, name, path, component, icon, sort, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -202,10 +220,15 @@ router.post('/menus', requireRole(...ADMIN_ROLES), async (req, res) => {
 
 // 更新菜单
 router.put('/menus/:id', requireRole(...ADMIN_ROLES), async (req, res) => {
-  const { pool } = req.app.locals;
-  const { id } = req.params;
-  const { parentId, name, path, component, icon, sort, status } = req.body;
-  try {
+const { pool } = req.app.locals;
+const { id } = req.params;
+const { parentId, name, path, component, icon, sort, status } = req.body;
+const vErr = firstError(
+check.cnText(name, '菜单名称', { required: false, min: 2, max: 50 }),
+check.code(path, '菜单路径', { required: false, slash: true, max: 200 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
+try {
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const __auditBefore = await getRecordBefore(pool, 'menus', id);
     await pool.execute(

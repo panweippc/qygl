@@ -112,7 +112,7 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="电话">
+        <el-form-item label="电话" prop="phone">
           <el-input v-model="userForm.phone" placeholder="请输入电话" />
         </el-form-item>
         <el-form-item label="邮箱">
@@ -176,6 +176,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const API_BASE = '/api'
 
@@ -269,9 +270,10 @@ const userForm = ref({
 })
 
 const userRules = {
-  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入姓名', trigger: ['blur', 'change'] }, cnNameRule('姓名')],
   department: [{ required: true, message: '请选择部门', trigger: 'change' }],
-  position: [{ required: true, message: '请选择职位', trigger: 'change' }]
+  position: [{ required: true, message: '请选择职位', trigger: 'change' }],
+  phone: [mobileRule('电话')]
 }
 
 const fetchApi = async (url: string, options?: RequestInit) => {

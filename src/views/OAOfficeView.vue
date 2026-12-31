@@ -159,6 +159,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
+import { isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { getPendingLeaveApplications, getPendingReimbursements, getPendingMeetings } from '../services/api'
 import { extractRealName } from '../utils/oaWorkflowUtils'
@@ -185,7 +186,7 @@ const currentUsername = computed(() => {
 
 // 我收到的下发功能已下线（下发通知改跳对应申请页签的「我收到的」子页签）
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+const isLiZhiXin = computed(() => isTopManager())
 
 // 计算用户角色
 const isAdmin = computed(() => {

@@ -205,17 +205,29 @@ function isTokenExpired(token: string): boolean {
   }
 }
 
+// 口令有效期过期判定（存量账号未记录改密时间视为不过期，避免锁死）
+function isPasswordExpired(): boolean {
+  const changedAt = localStorage.getItem('passwordChangedAt') || ''
+  if (!changedAt) return false
+  const start = new Date(String(changedAt).replace(' ', 'T'))
+  if (isNaN(start.getTime())) return false
+  const maxAge = Number(localStorage.getItem('passwordMaxAgeDays') || 90)
+  return Date.now() - start.getTime() >= maxAge * 24 * 60 * 60 * 1000
+}
+
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const isPublic = to.path === '/login'
   // 未登录或 token 已过期 → 跳转登录页
   if (!isPublic && (!token || isTokenExpired(token))) {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-    localStorage.removeItem('role')
-    localStorage.removeItem('username')
-    localStorage.removeItem('userId')
+    // 会话安全加固：令牌失效时一并清除权限/角色缓存，避免残留的越权标识被下一账号复用
+    for (const key of ['token', 'user', 'role', 'roleName', 'username', 'userId', 'permissions', 'buttonPermissions', 'capabilities', 'position', 'mustChangePassword', 'passwordChangedAt', 'passwordMaxAgeDays', 'passwordWarnDays']) {
+      localStorage.removeItem(key)
+    }
     next('/login')
+  } else if ((localStorage.getItem('mustChangePassword') === '1' || isPasswordExpired()) && to.path !== '/change-password' && !isPublic) {
+    // 首次登录/口令到期强制改密：未改密前仅允许停留在改密页，防止绕过
+    next('/change-password')
   } else {
     next()
   }

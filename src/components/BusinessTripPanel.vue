@@ -71,18 +71,14 @@
             <span class="days-badge">{{ Number(row.days) === Math.floor(Number(row.days)) ? Math.floor(Number(row.days)) + '天' : row.days + '天' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="estimatedCost" label="预估费用" width="120">
+        <el-table-column prop="estimatedCost" label="预估费用" width="120" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="amount-badge">¥{{ row.estimatedCost }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="status" label="审批状态" width="120">
+        <el-table-column prop="status" label="审批状态" width="160" class-name="nowrap-cell">
           <template #default="{ row }">
-            <span :class="['status-tag', getStatusClass(row.status)]">
-              <span class="status-dot"></span>
-              {{ getStatusText(row.status) }}
-              <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
-            </span>
+            <ApprovalStatusCell :status="row.status" :result="row.result" />
           </template>
         </el-table-column>
         <el-table-column label="补录" width="80">
@@ -116,7 +112,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" min-width="180" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <el-button v-if="(row.status === '审批中' || row.status === 'pending') && (isAdmin || extractRealName(row.approver) === extractRealName(currentUsername))" size="small" @click="handleApprove(row)" class="op-fill-primary">
@@ -155,7 +151,7 @@
       <div class="record-card" v-for="row in filteredBusinessTripRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <ApprovalStatusCell :status="row.status" :result="row.result" />
         </div>
         <div class="card-body">
           <div class="card-row">
@@ -253,6 +249,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { isFinanceDirector, isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WARM_COPY, softenValidation } from '../utils/warmUi'
@@ -276,6 +273,7 @@ import {
   exportBusinessTripFormHTML,
   hasApproverActed
 } from '../utils/oaWorkflowUtils'
+import ApprovalStatusCell from './ApprovalStatusCell.vue'
 
 const router = useRouter()
 
@@ -326,10 +324,10 @@ const currentUsername = computed(() => {
   return localStorage.getItem('username') || '当前用户'
 })
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+const isLiZhiXin = computed(() => isTopManager())
 
 // 导出按钮仅张海琼可见（财务总监负责导出 OA 办公各类申请表）
-const canExport = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const canExport = computed(() => isFinanceDirector())
 
 const isMyBusinessTripApplication = (r: any) => {
   return extractRealName(r.applicant) === extractRealName(currentUsername.value)
@@ -355,7 +353,7 @@ const isItemDistributedToMe = (item: any, type: string) =>
   )
 
 // 张海琼收到的下发统一下沉到「下发管理」页，她的「我收到的」只保留需要自己审批的
-const isZhangUser = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isZhangUser = computed(() => isFinanceDirector())
 
 const isReceivedBusinessTrip = (r: any) => {
   const me = extractRealName(currentUsername.value)
@@ -584,7 +582,7 @@ const withdrawBusinessTripAction = async (row: any) => {
     const response = await withdrawBusinessTrip(row.id)
     if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
-  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
+  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error(error?.response?.data?.message || error?.message || '撤回失败') } }
 }
 
 const returnBusinessTripAction = async (row: any) => {
@@ -641,6 +639,7 @@ const printRow = (row) => {
 }
 
 const businessTripBadgePayload = computed(() => ({
+  appliedBadge: appliedBusinessTripCount.value.pending,
   appliedTotal: appliedBusinessTripCount.value.total,
   appliedReturned: appliedBusinessTripCount.value.returned,
   receivedTotal: receivedBusinessTripCount.value.total,
@@ -815,6 +814,7 @@ defineExpose({ fetchData })
   white-space: nowrap;
 }
 :deep(.nowrap-cell .cell) { white-space: nowrap; }
+:deep(.el-table .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .amount-badge {
   background: linear-gradient(135deg, rgba(76, 175, 80, 0.1), rgba(139, 195, 74, 0.1));
   color: #4CAF50;

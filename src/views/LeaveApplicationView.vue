@@ -355,10 +355,12 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
+import { isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useButtonPermission } from '@/composables/usePermission'
 import { getLeaveApplications, addLeaveApplication, updateLeaveApplication, getPendingLeaveApplications } from '../services/api'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 // 提取真实姓名（从emp_姓名_时间戳格式中提取）
 const extractRealName = (name: string): string => {
@@ -467,7 +469,7 @@ const allLeaveRecords = ref([])
 
 // 李智鑫不显示发起申请按钮
 const isLiZhiXin = computed(() => {
-  return extractRealName(currentUsername.value) === '李智鑫'
+  return isTopManager()
 })
 
 // 计算用户角色
@@ -494,20 +496,20 @@ const rules = {
     leaveType: [{ required: true, message: '请选择请假类型', trigger: 'change' }],
     startDate: [{ required: true, message: '请选择开始日期', trigger: 'change' }],
     endDate: [{ required: true, message: '请选择结束日期', trigger: 'change' }],
-    days: [{ required: true, message: '请输入请假天数', trigger: 'blur' }],
-  reason: [{ required: true, message: '请输入请假原因', trigger: 'blur' }],
+    days: [{ required: true, message: '请输入请假天数', trigger: ['blur', 'change'] }],
+  reason: [{ required: true, message: '请输入请假原因', trigger: ['blur', 'change'] }, cnTextRule('请假原因', { max: 500 })],
   supplementaryReason: [{
     validator: (rule: any, value: string, cb: any) => {
       if (form.value.isSupplementary && !value) cb(new Error('开启补录时必须填写补录说明'))
       else cb()
     },
-    trigger: 'blur'
-  }]
+    trigger: ['blur', 'change']
+  }, cnTextRule('补录说明', { max: 500 })]
 }
 
 // 审批表单验证规则
 const approvalRules = {
-    comment: [{ required: true, message: '请输入审批意见', trigger: 'blur' }],
+    comment: [{ required: true, message: '请输入审批意见', trigger: ['blur', 'change'] }],
     result: [{ required: true, message: '请选择审批结果', trigger: 'change' }]
   }
 

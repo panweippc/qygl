@@ -44,14 +44,14 @@
 
             <el-row :gutter="20">
               <el-col :span="12">
-                <el-form-item label="招待单位">
-                  <el-input v-model="form.guestUnit" placeholder="请输入招待单位" />
-                </el-form-item>
+            <el-form-item label="招待单位" prop="guestUnit">
+              <el-input v-model="form.guestUnit" placeholder="请输入招待单位" />
+            </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="场　所">
-                  <el-input v-model="form.location" placeholder="请输入招待场所" />
-                </el-form-item>
+            <el-form-item label="场　所" prop="location">
+              <el-input v-model="form.location" placeholder="请输入招待场所" />
+            </el-form-item>
               </el-col>
             </el-row>
             <el-row :gutter="20">
@@ -243,6 +243,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, UserFilled, CircleCheck } from '@element-plus/icons-vue'
 import { addEntertainmentExpense, getEmployees, uploadAttachmentFiles, getEntertainmentExpenses, resubmitEntertainment } from '../services/api'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const router = useRouter()
 const route = useRoute()
@@ -279,11 +280,13 @@ const form = reactive({
 })
 
 const rules = {
-  guestName: [{ required: true, message: '请输入客户名称', trigger: 'blur' }],
+  guestName: [{ required: true, message: '请输入客户名称', trigger: ['blur', 'change'] }, cnTextRule('招待对象', { max: 100 })],
+  guestUnit: [cnTextRule('招待单位', { max: 100 })],
+  location: [cnTextRule('招待场所', { max: 100 })],
   expenseType: [{ required: true, message: '请选择费用类型', trigger: 'change' }],
-  expenseAmount: [{ required: true, message: '请输入费用金额', trigger: 'blur' }],
+  expenseAmount: [{ required: true, message: '请输入费用金额', trigger: ['blur', 'change'] }, amountRule('费用金额')],
   expenseDate: [{ required: true, message: '请选择招待日期', trigger: 'change' }],
-  purpose: [{ required: true, message: '请输入招待事由', trigger: 'blur' }],
+  purpose: [{ required: true, message: '请输入招待事由', trigger: ['blur', 'change'] }, cnTextRule('招待事由', { max: 500 })],
   approver: [{ required: true, message: '请选择审批人', trigger: 'change' }],
   supplementaryReason: [
     {
@@ -291,8 +294,9 @@ const rules = {
         if (form.isSupplementary && !value) cb(new Error('开启补录时必须填写补录说明'))
         else cb()
       },
-      trigger: 'blur'
-    }
+      trigger: ['blur', 'change']
+    },
+    cnTextRule('补录说明', { max: 500 })
   ]
 }
 

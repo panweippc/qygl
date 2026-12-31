@@ -290,13 +290,13 @@
 
         <div class="form-row">
 
-          <el-form-item label="姓名" class="form-item">
+          <el-form-item label="姓名" prop="name" class="form-item">
 
             <el-input v-model="employeeForm.name" placeholder="请输入姓名" />
 
           </el-form-item>
 
-          <el-form-item label="部门" class="form-item">
+          <el-form-item label="部门" prop="department" class="form-item">
 
             <el-select v-model="employeeForm.department" placeholder="请选择部门" @change="handleDepartmentChange">
 
@@ -320,7 +320,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="职位" class="form-item">
+          <el-form-item label="职位" prop="position" class="form-item">
 
             <el-select v-model="employeeForm.position" placeholder="请选择职位">
 
@@ -340,7 +340,7 @@
 
           </el-form-item>
 
-          <el-form-item label="邮箱" class="form-item">
+          <el-form-item label="邮箱" prop="email" class="form-item">
 
             <el-input v-model="employeeForm.email" placeholder="请输入邮箱" />
 
@@ -350,7 +350,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="电话" class="form-item">
+          <el-form-item label="电话" prop="phone" class="form-item">
 
             <el-input v-model="employeeForm.phone" placeholder="请输入电话" />
 
@@ -360,7 +360,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="入职日期" class="form-item">
+          <el-form-item label="入职日期" prop="entryDate" class="form-item">
 
             <el-date-picker
 
@@ -466,7 +466,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="身份证号" class="form-item">
+          <el-form-item label="身份证号" prop="idCard" class="form-item">
 
             <el-input v-model="employeeForm.idCard" placeholder="请输入身份证号" />
 
@@ -484,13 +484,13 @@
 
         <div class="form-row">
 
-          <el-form-item label="紧急联系人" class="form-item">
+          <el-form-item label="紧急联系人" prop="emergencyContact" class="form-item">
 
             <el-input v-model="employeeForm.emergencyContact" placeholder="请输入紧急联系人姓名" />
 
           </el-form-item>
 
-          <el-form-item label="紧急联系电话" class="form-item">
+          <el-form-item label="紧急联系电话" prop="emergencyPhone" class="form-item">
 
             <el-input v-model="employeeForm.emergencyPhone" placeholder="请输入紧急联系电话" />
 
@@ -571,13 +571,13 @@
 
         <div class="form-row">
 
-          <el-form-item label="姓名" class="form-item">
+          <el-form-item label="姓名" prop="name" class="form-item">
 
             <el-input v-model="editForm.name" placeholder="请输入姓名" />
 
           </el-form-item>
 
-          <el-form-item label="部门" class="form-item">
+          <el-form-item label="部门" prop="department" class="form-item">
 
             <el-select v-model="editForm.department" placeholder="请选择部门" @change="handleEditDepartmentChange">
 
@@ -601,7 +601,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="职位" class="form-item">
+          <el-form-item label="职位" prop="position" class="form-item">
 
             <el-select v-model="editForm.position" placeholder="请选择职位">
 
@@ -621,7 +621,7 @@
 
           </el-form-item>
 
-          <el-form-item label="邮箱" class="form-item">
+          <el-form-item label="邮箱" prop="email" class="form-item">
 
             <el-input v-model="editForm.email" placeholder="请输入邮箱" />
 
@@ -631,7 +631,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="电话" class="form-item">
+          <el-form-item label="电话" prop="phone" class="form-item">
 
             <el-input v-model="editForm.phone" placeholder="请输入电话" />
 
@@ -641,7 +641,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="入职日期" class="form-item">
+          <el-form-item label="入职日期" prop="entryDate" class="form-item">
 
             <el-date-picker
 
@@ -747,7 +747,7 @@
 
         <div class="form-row">
 
-          <el-form-item label="身份证号" class="form-item">
+          <el-form-item label="身份证号" prop="idCard" class="form-item">
 
             <el-input v-model="editForm.idCard" placeholder="请输入身份证号" />
 
@@ -765,13 +765,13 @@
 
         <div class="form-row">
 
-          <el-form-item label="紧急联系人" class="form-item">
+          <el-form-item label="紧急联系人" prop="emergencyContact" class="form-item">
 
             <el-input v-model="editForm.emergencyContact" placeholder="请输入紧急联系人" />
 
           </el-form-item>
 
-          <el-form-item label="紧急联系电话" class="form-item">
+          <el-form-item label="紧急联系电话" prop="emergencyPhone" class="form-item">
 
             <el-input v-model="editForm.emergencyPhone" placeholder="请输入紧急联系电话" />
 
@@ -1070,7 +1070,7 @@ const employeeRules = {
 
   name: [
 
-    { required: true, message: '请输入姓名', trigger: 'blur' }
+    { required: true, message: '请输入姓名', trigger: ['blur', 'change'] }, cnNameRule('姓名')
 
   ],
 
@@ -1088,15 +1088,15 @@ const employeeRules = {
 
   email: [
 
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
+    { required: true, message: '请输入邮箱', trigger: ['blur', 'change'] },
 
-    { type: 'email', message: '请输入正确的邮箱格式', trigger: 'blur' }
+    { type: 'email', message: '请输入正确的邮箱格式', trigger: ['blur', 'change'] }
 
   ],
 
   phone: [
 
-    { required: true, message: '请输入电话', trigger: 'blur' }
+    { required: true, message: '请输入电话', trigger: ['blur', 'change'] }, mobileRule('电话')
 
   ],
 
@@ -1104,7 +1104,13 @@ const employeeRules = {
 
     { required: true, message: '请选择入职日期', trigger: 'change' }
 
-  ]
+  ],
+
+  idCard: [idCardRule('身份证号')],
+
+  emergencyContact: [cnNameRule('紧急联系人')],
+
+  emergencyPhone: [mobileRule('紧急联系电话')]
 
 }
 
@@ -1907,6 +1913,7 @@ const showImportDialog = () => {
 // 导入XLSX�?
 
 import * as XLSX from 'xlsx'
+import { cnTextRule, cnNameRule, mobileRule, idCardRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 </script>
 

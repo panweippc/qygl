@@ -1,4 +1,5 @@
 import express from 'express';
+import { hasCapability, isBuiltinAdmin } from '../utils/roleCapabilities.js';
 const router = express.Router();
 
 // 与 knowledge.js / files.js 保持一致的管理员白名单口径（文章阅读权限、分类管理口径）
@@ -99,6 +100,10 @@ router.get('/search', async (req, res) => {
   const isManager = MANAGER_ROLES.includes(userRole);
   const menuPaths = await getUserMenuPaths(pool, userName);
   const canManageEmployees = menuPaths.has('*') || menuPaths.has('/employee-management');
+  // 客户信息属敏感业务数据：须具备 /customer-management 菜单权限才可在全局搜索中返回客户组
+  const canViewCustomers = menuPaths.has('*') || menuPaths.has('/customer-management');
+  // 操作日志查看全部须与 operation-logs.js 的三权分立口径一致（manageLogs + 内置管理员）
+  const canViewAllLogs = hasCapability('manageLogs', userRole, userName) || isBuiltinAdmin(userName);
   const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
   try {
     const groups = [];
@@ -245,8 +250,8 @@ router.get('/search', async (req, res) => {
       })));
     }
 
-    // 4. 客户（全员可见）
-    {
+    // 4. 客户（仅具备客户管理菜单权限者可见，防无权限用户经全局搜索窥探客户信息）
+    if (canViewCustomers) {
       const w = keyword ? 'WHERE name LIKE ? OR contact LIKE ? OR phone LIKE ? OR email LIKE ?' : '';
       const p = keyword ? [like, like, like, like] : [];
       const [rows] = await pool.execute(
@@ -276,7 +281,7 @@ router.get('/search', async (req, res) => {
         lw.push('(username LIKE ? OR action LIKE ? OR module LIKE ? OR targetName LIKE ? OR detail LIKE ?)');
         lp.push(like, like, like, like, like);
       }
-      if (!isManager) { lw.push('username = ?'); lp.push(userName); }
+      if (!canViewAllLogs) { lw.push('username = ?'); lp.push(userName); }
       const lwStr = lw.length ? ' WHERE ' + lw.join(' AND ') : '';
       const [rows] = await pool.execute(
         `SELECT id, username, action, module, targetName, createdAt FROM operation_logs${lwStr} ORDER BY createdAt DESC LIMIT ${limit}`, lp);

@@ -144,27 +144,27 @@ export function drawFortune(): { rank: string; text: string } {
   return FORTUNES[Math.floor(Math.random() * FORTUNES.length)]
 }
 
-// ===== 按人 + 时段差异化欢迎语（输入用户名即显现）=====
+// ===== 按人 + 时段差异化欢迎语（输入用户名即显现，主句时段问候 + 精简短句）=====
 const WELCOME_TAILS = [
-  '，今天也辛苦啦',
-  '，见到你真好，先喝口水吧',
-  '，新的一天稳稳来～',
-  '，慢慢来，一切都在节奏里',
-  '，今天也要好好照顾自己哦',
+  '慢慢来，一切都在节奏里',
+  '今天也稳稳来～',
+  '先喝口水，再开始吧',
+  '把该做的做好就很棒',
+  '允许自己慢半拍',
 ]
-export function welcomeLine(name: string): string {
+export function welcomeLine(name: string): { greet: string; tail: string } {
   const clean = String(name || '').trim()
-  if (!clean) return ''
+  if (!clean) return { greet: '', tail: '' }
   let hash = 0
   for (let i = 0; i < clean.length; i++) hash = (hash * 31 + clean.charCodeAt(i)) >>> 0
-  return `欢迎回来，${clean}${WELCOME_TAILS[hash % WELCOME_TAILS.length]}`
+  return {
+    greet: `${greetByHour()}，${clean}`,
+    tail: WELCOME_TAILS[hash % WELCOME_TAILS.length],
+  }
 }
 
 // ===== 独特欢迎图标（SVG 手绘风，替代大众化 👋）=====
 export const WELCOME_SVG = `<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><defs><radialGradient id="wSun"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#ffae42"/></radialGradient></defs><g stroke="#ffb84d" stroke-width="3" stroke-linecap="round"><line x1="24" y1="3" x2="24" y2="9"/><line x1="24" y1="39" x2="24" y2="45"/><line x1="3" y1="24" x2="9" y2="24"/><line x1="39" y1="24" x2="45" y2="24"/><line x1="9" y1="9" x2="13" y2="13"/><line x1="35" y1="35" x2="39" y2="39"/><line x1="39" y1="9" x2="35" y2="13"/><line x1="13" y1="35" x2="9" y2="39"/></g><circle cx="24" cy="24" r="13" fill="url(#wSun)"/><circle cx="19.5" cy="22" r="1.6" fill="#8a4b00"/><circle cx="28.5" cy="22" r="1.6" fill="#8a4b00"/><path d="M20 27 Q24 31 28 27" stroke="#8a4b00" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="16.5" cy="25.5" r="2" fill="#ff8a8a" opacity=".6"/><circle cx="31.5" cy="25.5" r="2" fill="#ff8a8a" opacity=".6"/></svg>`
-
-// 登录成功渐变对勾徽章
-export const TOAST_CHECK_SVG = `<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><defs><linearGradient id="tCheck" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7be0ad"/><stop offset="1" stop-color="#22a06b"/></linearGradient></defs><circle cx="24" cy="24" r="21" fill="url(#tCheck)"/><circle cx="24" cy="24" r="16" fill="none" stroke="rgba(255,255,255,.45)" stroke-width="1.5"/><path d="M15 24 L21.5 30.5 L33 18" stroke="#fff" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 
 // ===== 四季主题：色系 / 飘落粒子 / 强调色 / 按钮 / 角标 / 文案 全联动 =====
 export interface Skin {
@@ -212,6 +212,36 @@ export function autoSkinKey(): string {
   if (m >= 6 && m <= 8) return 'summer'
   if (m >= 9 && m <= 11) return 'autumn'
   return 'winter'
+}
+
+// ===== 天气 → 飘落粒子映射（季节定色系，天气定粒子；天气未取到时回退季节自带粒子）=====
+export type WeatherParticle = 'sunbeam' | 'softbubble' | 'fog' | 'rain' | 'snow' | 'storm' | 'none'
+export function weatherParticle(code: number | null | undefined): WeatherParticle | null {
+  if (code === null || code === undefined) return null
+  if (code <= 1) return 'sunbeam'
+  if (code === 2 || code === 3) return 'softbubble'
+  if (code === 45 || code === 48) return 'fog'
+  if (code >= 51 && code <= 67) return 'rain'
+  if (code >= 71 && code <= 77) return 'snow'
+  if (code >= 80 && code <= 82) return 'rain'
+  if (code >= 85 && code <= 86) return 'snow'
+  if (code >= 95) return 'storm'
+  return null
+}
+
+// 六角雪花 SVG（带分枝，替代原先的白色圆点）；size 为像素直径
+export function snowflakeSvg(size: number, variant = 0): string {
+  const c = 12
+  const arm = `<g stroke="#ffffff" stroke-width="1.25" stroke-linecap="round" fill="none">
+    <path d="M12 2v20M2.34 7l19.32 10M2.34 17l19.32-10"/>
+    <path d="M12 5l-2 2M12 5l2 2M12 19l-2-2M12 19l2-2"/>
+    <path d="M4.7 8.7l.3 2.7M4.7 8.7l2.6.4M19.3 15.3l-.3-2.7M19.3 15.3l-2.6-.4"/>
+    <path d="M4.7 15.3l2.6-.4M4.7 15.3l.3 2.7M19.3 8.7l-2.6.4M19.3 8.7l-.3-2.7"/>
+  </g>`
+  const core = variant === 1
+    ? `<circle cx="${c}" cy="${c}" r="2.1" fill="#ffffff" opacity=".9"/>`
+    : `<circle cx="${c}" cy="${c}" r="1.4" fill="#e8f6ff"/>`
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${arm}${core}</svg>`
 }
 
 // ===== 应季动植物水印插画（手绘风 SVG，右下角半透明氛围）=====

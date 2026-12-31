@@ -1942,6 +1942,47 @@
   90%  { opacity: .9; }
   100% { transform: translateY(100vh) translateX(60px) rotate(360deg); opacity: 0; }
 }
+/* 天气粒子：雨丝斜落 / 暖阳光斑上浮 / 柔光泡缓降 / 薄雾横移 / 雪花轻旋 */
+@keyframes rainFall {
+  0%   { transform: translateY(-40px) translateX(0) rotate(14deg); opacity: 0; }
+  12%  { opacity: .85; }
+  88%  { opacity: .85; }
+  100% { transform: translateY(100vh) translateX(-120px) rotate(14deg); opacity: 0; }
+}
+@keyframes sunRise {
+  0%   { transform: translateY(100vh) translateX(0) scale(.8); opacity: 0; }
+  15%  { opacity: .8; }
+  85%  { opacity: .8; }
+  100% { transform: translateY(-30px) translateX(50px) scale(1.15); opacity: 0; }
+}
+@keyframes fogDrift {
+  0%   { transform: translateX(-140px); opacity: 0; }
+  20%  { opacity: .8; }
+  80%  { opacity: .8; }
+  100% { transform: translateX(calc(100vw + 140px)); opacity: 0; }
+}
+.sp-snow { animation: warmFall linear infinite; }
+.sp-snow svg { display: block; filter: drop-shadow(0 0 5px rgba(220,242,255,.75)); }
+.sp-rain { animation: rainFall linear infinite; border-radius: 2px; }
+.sp-sunbeam { border-radius: 50%; animation: sunRise linear infinite; }
+.sp-softbubble { border-radius: 50%; animation: warmFall linear infinite; }
+.sp-fog { border-radius: 50%; animation: fogDrift linear infinite; }
+/* 雷阵雨偶发闪光 */
+.storm-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  animation: stormFlash 9s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes stormFlash {
+  0%, 92%, 100% { opacity: 0; }
+  93% { opacity: .42; }
+  95% { opacity: .08; }
+  96% { opacity: .35; }
+  98% { opacity: 0; }
+}
 
 /* 季节角标 */
 .season-ribbon {
@@ -2129,19 +2170,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   margin: 0 0 0.9rem;
-  padding: 0.45rem 0.75rem;
-  background: #eef5ff;
-  border: 1px solid #d5e6fb;
-  border-radius: 999px;
+  padding: 0.42rem 0.85rem;
+  background: #f7faff;
+  border: 1px solid #e3edfc;
+  border-left: 3px solid #1668dc;
+  border-radius: 6px;
   font-size: 0.82rem;
-  color: #1E5AA8;
-  font-weight: 500;
   line-height: 1.4;
 }
-.welcome-ico { display: inline-flex; width: 22px; height: 22px; flex-shrink: 0; }
-.welcome-ico svg { width: 22px; height: 22px; display: block; }
+.welcome-main { color: #1E5AA8; font-weight: 500; }
+.welcome-tail { color: #7A96BD; font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {
   .season-p { animation: none !important; }

@@ -82,6 +82,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { isTopManager } from '../utils/userCapabilities'
 import { ElMessage } from 'element-plus'
 import { extractRealName } from '../utils/oaWorkflowUtils'
 import PageHeaderBar from '../components/PageHeaderBar.vue'
@@ -96,12 +97,12 @@ const pageSize = ref(30)
 const onSizeChange = () => { currentPage.value = 1; fetchLogs() }
 const exporting = ref(false)
 // 李智鑫保留导出权限（历史约定）
-const isLiZhixin = computed(() => extractRealName(localStorage.getItem('username') || '') === '李智鑫')
+const isLiZhixin = computed(() => isTopManager())
 // 系统管理员/总经理（及内置管理员）可看到模块/操作筛选；其余用户隐藏（无权限请求下拉数据）
 const userRole = (localStorage.getItem('role') || localStorage.getItem('roleName') || '').trim()
 const isBuiltinAdminAcct = (localStorage.getItem('username') || '') === '管理员'
-const isGM = computed(() => ['系统管理员', '总经理'].includes(userRole) || isBuiltinAdminAcct)
-// 导出按钮口径与后端 requireRole('系统管理员','总经理') 一致：管理员/总经理/内置管理员 + 李智鑫
+const isGM = computed(() => ['系统管理员', '总经理', '审计管理员'].includes(userRole) || isBuiltinAdminAcct)
+// 导出按钮口径与后端 requireRole('系统管理员','总经理','审计管理员') 一致
 const canExport = computed(() => isGM.value || isLiZhixin.value)
 
 const filters = ref({ module: '', action: '', startDate: '', endDate: '' })

@@ -12,6 +12,7 @@ import { execSync } from 'child_process';
 import { hashPassword, generateRandomPassword, verifyToken } from './server/utils/security.js';
 import { cleanupOldLogs } from './server/utils/audit.js';
 import { csrfProtection } from './server/middleware/csrf.js';
+import { writeLimiter } from './server/middleware/writeRateLimit.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -125,6 +126,9 @@ app.use(cors({
 
 // CSRF 防护：对写操作校验请求来源（Origin/Referer），白名单与 CORS 一致
 app.use('/api', csrfProtection);
+
+// 全局写操作速率限制（仅写方法计数，GET 放行；登录/改密有独立更严限流）
+app.use('/api', writeLimiter);
 
 // 隐藏 Express 版本号，避免暴露服务器信息（L5）
 app.disable('x-powered-by');
@@ -2212,9 +2216,10 @@ const initDatabase = async () => {
       }
 
       // 为其他角色分配基础菜单权限（仅首次运行时）
+      // 审计管理员排除在外：三权分立下仅授予「操作日志」菜单，见下方专门授权
       const [otherRoles] = await connection.execute(
-        'SELECT id, name FROM roles WHERE name NOT IN (?, ?)',
-        ['系统管理员', '总经理']
+        'SELECT id, name FROM roles WHERE name NOT IN (?, ?, ?)',
+        ['系统管理员', '总经理', '审计管理员']
       );
       const basicMenuPaths = ['/oa-office', '/monthly-report', '/resource-center', '/message-center'];
       for (const role of otherRoles) {
@@ -2236,6 +2241,19 @@ const initDatabase = async () => {
           }
         }
         console.log(`为角色 ${role.name}(${role.id}) 分配了基础菜单权限（首次初始化）`);
+      }
+
+      // 三权分立：审计管理员仅授予「操作日志」菜单，清理任何多余菜单权限（幂等兜底，防止重启回插）
+      const [audRoles] = await connection.execute('SELECT id FROM roles WHERE name = ?', ['审计管理员']);
+      const [logMenu] = await connection.execute('SELECT id FROM menus WHERE path = ?', ['/operation-log']);
+      if (audRoles.length > 0 && logMenu.length > 0) {
+        const audRoleId = audRoles[0].id;
+        const logMenuId = logMenu[0].id;
+        await connection.execute('DELETE FROM role_permissions WHERE roleId = ? AND menuId <> ?', [audRoleId, logMenuId]);
+        await connection.execute(
+          'INSERT IGNORE INTO role_permissions (roleId, menuId, createdAt) VALUES (?, ?, ?)',
+          [audRoleId, logMenuId, now]
+        );
       }
     } catch (error) {
       console.log('检查/添加侧边栏菜单:', error.message);

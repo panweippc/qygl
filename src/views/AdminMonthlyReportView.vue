@@ -24,9 +24,9 @@
           </span>
           管理员月报管理?        </h2>
 
-        <!-- 月份选择 -->
-        <div class="month-selector">
-          <el-select v-model="selectedMonth" placeholder="选择月份" class="month-select">
+        <!-- 筛选区：月份 / 员工 / 月报种类 同行展示 -->
+        <div class="filter-row">
+          <el-select v-model="selectedMonth" placeholder="全部" class="month-select">
             <el-option
               v-for="month in availableMonths"
               :key="month.value"
@@ -34,11 +34,8 @@
               :value="month.value"
             />
           </el-select>
-        </div>
 
-        <!-- 员工选择 -->
-        <div class="employee-selector">
-          <el-select v-model="selectedEmployee" placeholder="选择员工" class="employee-select">
+          <el-select v-model="selectedEmployee" placeholder="全部" class="employee-select">
             <el-option
               v-for="employee in employees"
               :key="employee.id"
@@ -46,6 +43,18 @@
               :value="employee.id"
             />
           </el-select>
+
+          <el-select v-model="selectedReportType" placeholder="月报种类" class="type-select">
+            <el-option label="全部种类" value="" />
+            <el-option
+              v-for="t in REPORT_TYPES"
+              :key="t.value"
+              :label="t.label"
+              :value="t.value"
+            />
+          </el-select>
+
+          <el-button :icon="Refresh" :loading="loading" @click="resetFilters">刷新</el-button>
         </div>
 
         <!-- 月报列表 -->
@@ -171,9 +180,9 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElImage } from 'element-plus'
-import { Document, Download, View } from '@element-plus/icons-vue'
+import { Document, Download, View, Refresh } from '@element-plus/icons-vue'
 import { getMonthlyReports, getEmployees } from '../services/api'
-import { sectionsFromReport, nonEmptySections } from '../utils/monthlyReport'
+import { sectionsFromReport, nonEmptySections, normalizeReportType, REPORT_TYPES } from '../utils/monthlyReport'
 
 const router = useRouter()
 
@@ -191,6 +200,7 @@ interface Report {
   files: any[]
   employeeName?: string
   userId: number
+  reportType?: string
 }
 
 interface Employee {
@@ -208,9 +218,11 @@ const employees = ref<Employee[]>([])
 const reports = ref<Report[]>([])
 const selectedMonth = ref<string>('')
 const selectedEmployee = ref<number>(0)
+const selectedReportType = ref<string>('')
 const loading = ref(false)
 
-// 预览相关状�?const previewVisible = ref(false)
+// 预览相关状态
+const previewVisible = ref(false)
 const previewFileData = ref({
   name: '',
   url: '',
@@ -244,11 +256,12 @@ const loadReports = async () => {
     // 调用API获取月报数据
     const response = await getMonthlyReports();
     if (response.success) {
-      // 过滤出一年内的月�?      const oneYearAgo = new Date()
+      // 过滤出一年内的月报
+      const oneYearAgo = new Date()
       oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
       
       reports.value = (response.data as any[]).map(report => {
-        // 优先使用 report.date（用户选择的月份），如果不存在则使�?createdAt 计算
+        // 优先使用 report.date（用户选择的月份），如果不存在则使用 createdAt 计算
         let date = report.date
         if (!date) {
           const reportDate = new Date(report.createdAt)
@@ -261,7 +274,7 @@ const loadReports = async () => {
           date: date,
           files: report.files || [],
           plan: report.plan || '',
-          sections: nonEmptySections(sectionsFromReport(report.content, report.plan))
+          sections: nonEmptySections(sectionsFromReport(report.content, report.plan), normalizeReportType(report.reportType))
         }
       }).filter(report => {
         const reportDate = new Date(report.createdAt)
@@ -276,6 +289,14 @@ const loadReports = async () => {
   } finally {
     loading.value = false
   }
+}
+
+// 刷新：清空全部筛选条件（月份/员工/种类归「全部」）并重新加载
+const resetFilters = async () => {
+  selectedMonth.value = ''
+  selectedEmployee.value = 0
+  selectedReportType.value = ''
+  await loadReports()
 }
 
 // 根据员工ID获取员工姓名
@@ -299,21 +320,28 @@ const availableMonths = computed(() => {
     label: month,
     value: month
   })).sort((a, b) => {
-    // 按月份排�?    return b.value.localeCompare(a.value)
+    // 按月份排序
+    return b.value.localeCompare(a.value)
   })
 })
 
-// 计算属性：根据选择的月份和员工过滤月报
+// 计算属性：根据选择的月份、员工和月报种类过滤月报
 const filteredReports = computed(() => {
   let result = reports.value
   
-  // 如果选择了员工，按员工过�?  if (selectedEmployee.value) {
+  // 如果选择了员工，按员工过滤
+  if (selectedEmployee.value) {
     result = result.filter(report => report.userId === selectedEmployee.value)
   }
   
   // 如果选择了月份，再按月份过滤
   if (selectedMonth.value) {
     result = result.filter(report => report.date === selectedMonth.value)
+  }
+
+  // 如果选择了月报种类，按种类过滤
+  if (selectedReportType.value) {
+    result = result.filter(report => normalizeReportType(report.reportType) === selectedReportType.value)
   }
   
   return result
@@ -408,7 +436,8 @@ const previewFile = (file: any) => {
       size: file.size || 0
     };
     
-    // 对于文本类型文件，尝试读取内�?    if (file.type && (file.type.startsWith('text/') || file.type === 'application/json' || file.type === 'application/xml')) {
+    // 对于文本类型文件，尝试读取内容
+    if (file.type && (file.type.startsWith('text/') || file.type === 'application/json' || file.type === 'application/xml')) {
       if (file.url.startsWith('data:')) {
         // 对于数据URL，解码并显示内容
         try {
@@ -436,13 +465,15 @@ const previewFile = (file: any) => {
       previewFileContent.value = '';
     }
     
-    // 显示预览对话�?    previewVisible.value = true;
+    // 显示预览对话框
+    previewVisible.value = true;
   } else {
     ElMessage.error('文件链接不存在');
   }
 }
 
-// 组件挂载时加载数�?onMounted(async () => {
+// 组件挂载时加载数据
+onMounted(async () => {
   await loadEmployees()
   await loadReports()
 })
@@ -636,22 +667,19 @@ const previewFile = (file: any) => {
   text-shadow: 0 0 10px rgba(30, 90, 168, 0.3);
 }
 
-/* 月份选择 */
-.month-selector {
+/* 筛选区：月份 / 员工 / 月报种类 同行展示 */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
   margin-bottom: 1rem;
 }
 
-.month-select {
-  width: 200px;
-}
-
-/* 员工选择 */
-.employee-selector {
-  margin-bottom: 1rem;
-}
-
-.employee-select {
-  width: 200px;
+.month-select,
+.employee-select,
+.type-select {
+  width: 180px;
 }
 
 /* 历史周报 */

@@ -65,7 +65,7 @@
         <el-table-column label="申请人">
           <template #default="{ row }">{{ extractRealName(row.applicant) }}</template>
         </el-table-column>
-        <el-table-column prop="guestName" label="招待对象" width="140" />
+        <el-table-column prop="guestName" label="招待对象" width="140" show-overflow-tooltip class-name="nowrap-cell" />
         <el-table-column label="招待单位">
           <template #default="{ row }">{{ row.guestUnit || '-' }}</template>
         </el-table-column>
@@ -75,20 +75,16 @@
         <el-table-column prop="expenseType" label="费用类型" width="100">
           <template #default="{ row }"><span class="type-tag" :class="'type-' + row.expenseType">{{ row.expenseType }}</span></template>
         </el-table-column>
-        <el-table-column prop="expenseAmount" label="费用金额" width="120">
+        <el-table-column prop="expenseAmount" label="费用金额" width="120" class-name="nowrap-cell">
           <template #default="{ row }"><span class="amount-badge">¥{{ row.expenseAmount }}</span></template>
         </el-table-column>
-        <el-table-column prop="expenseDate" label="招待日期" width="120" />
-        <el-table-column prop="purpose" label="招待事由" min-width="160">
+        <el-table-column prop="expenseDate" label="招待日期" width="120" class-name="nowrap-cell" />
+        <el-table-column prop="purpose" label="招待事由" min-width="160" show-overflow-tooltip class-name="nowrap-cell">
           <template #default="{ row }"><span class="purpose-text">{{ row.purpose || '-' }}</span></template>
         </el-table-column>
-        <el-table-column prop="status" label="审批状态" width="120">
+        <el-table-column prop="status" label="审批状态" width="160" class-name="nowrap-cell">
           <template #default="{ row }">
-            <span :class="['status-tag', getStatusClass(row.status)]">
-              <span class="status-dot"></span>
-              {{ getStatusText(row.status) }}
-              <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
-            </span>
+            <ApprovalStatusCell :status="row.status" :result="row.result" />
           </template>
         </el-table-column>
         <el-table-column label="补录" width="80">
@@ -99,7 +95,7 @@
         <el-table-column label="审批人" width="100">
           <template #default="{ row }">{{ extractRealName(row.approver) || '-' }}</template>
         </el-table-column>
-        <el-table-column label="提交时间" width="100">
+        <el-table-column label="提交时间" width="120" class-name="nowrap-cell">
           <template #default="{ row }">{{ formatDate(row.submitDate, false) }}</template>
         </el-table-column>
         <el-table-column label="处理状态" width="100" v-if="entertainmentSubTab === 'received'">
@@ -109,7 +105,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" min-width="180" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">审批</el-button>
@@ -140,7 +136,7 @@
       <div class="record-card" v-for="row in filteredEntertainmentRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <ApprovalStatusCell :status="row.status" :result="row.result" />
         </div>
         <div class="card-body">
           <div class="card-row"><span class="card-label">申请人</span><span class="card-value">{{ row.applicant }}</span></div>
@@ -199,12 +195,12 @@
             </el-row>
             <el-row :gutter="24">
               <el-col :span="12">
-                <el-form-item label="招待单位">
+                <el-form-item label="招待单位" prop="guestUnit">
                   <el-input v-model="entertainmentForm.guestUnit" placeholder="请输入招待单位" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="场　所">
+                <el-form-item label="场　所" prop="location">
                   <el-input v-model="entertainmentForm.location" placeholder="请输入招待场所" />
                 </el-form-item>
               </el-col>
@@ -259,11 +255,14 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { isFinanceDirector, isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WARM_COPY, softenValidation } from '../utils/warmUi'
 import { getEntertainmentExpenses, addEntertainmentExpense, updateEntertainmentExpense, getDistributedRecords, markDistributedRead } from '../services/api'
 import { extractRealName, formatDate, getStatusClass, getStatusText, exportToCSV, exportSingleRow, exportEntertainmentFormHTML, hasApproverActed } from '../utils/oaWorkflowUtils'
+import ApprovalStatusCell from './ApprovalStatusCell.vue'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const props = defineProps<{
   isAdmin: boolean
@@ -305,20 +304,22 @@ const entertainmentRecords = ref<any[]>([])
 const entertainmentForm = ref({ guestName: '', guestUnit: '', location: '', guestCount: 1, expenseType: '', expenseAmount: '', expenseDate: '', purpose: '', approver: '陈东' })
 
 const entertainmentRules = {
-  guestName: [{ required: true, message: '请输入招待对象', trigger: 'blur' }],
+  guestName: [{ required: true, message: '请输入招待对象', trigger: ['blur', 'change'] }, cnTextRule('招待对象', { max: 100 })],
+  guestUnit: [cnTextRule('招待单位', { max: 100 })],
+  location: [cnTextRule('招待场所', { max: 100 })],
   expenseType: [{ required: true, message: '请选择费用类型', trigger: 'change' }],
-  expenseAmount: [{ required: true, message: '请输入费用金额', trigger: 'blur' }],
+  expenseAmount: [{ required: true, message: '请输入费用金额', trigger: ['blur', 'change'] }, amountRule('费用金额')],
   expenseDate: [{ required: true, message: '请选择招待日期', trigger: 'change' }],
-  purpose: [{ required: true, message: '请输入招待事由', trigger: 'blur' }]
+  purpose: [{ required: true, message: '请输入招待事由', trigger: ['blur', 'change'] }, cnTextRule('招待事由', { max: 500 })]
 }
 
 const entertainmentFormRef = ref()
 const currentUsername = computed(() => localStorage.getItem('username') || '当前用户')
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+const isLiZhiXin = computed(() => isTopManager())
 
 // 导出按钮仅张海琼可见（财务总监负责导出 OA 办公各类申请表）
-const canExport = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const canExport = computed(() => isFinanceDirector())
 
 const router = useRouter()
 
@@ -366,7 +367,7 @@ const isItemDistributedToMe = (item: any, type: string) =>
 const isMyEntertainmentApplication = (r: any) => extractRealName(r.applicant) === extractRealName(currentUsername.value)
 
 // 张海琼收到的下发统一下沉到「下发管理」页，她的「我收到的」只保留需要自己审批的
-const isZhangUser = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isZhangUser = computed(() => isFinanceDirector())
 
 const isReceivedEntertainment = (r: any) => {
   const me = extractRealName(currentUsername.value)
@@ -538,7 +539,7 @@ const withdrawEntertainmentAction = async (row: any) => {
     const response = await withdrawEntertainment(row.id)
     if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
-  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
+  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error(error?.response?.data?.message || error?.message || '撤回失败') } }
 }
 
 const returnEntertainmentAction = async (row: any) => {
@@ -588,6 +589,7 @@ const printRow = (row) => {
 }
 
 const entertainmentBadgePayload = computed(() => ({
+  appliedBadge: appliedEntertainmentCount.value.pending,
   appliedTotal: appliedEntertainmentCount.value.total,
   appliedReturned: appliedEntertainmentCount.value.returned,
   receivedTotal: receivedEntertainmentCount.value.total,
@@ -613,6 +615,7 @@ defineExpose({ fetchData })
 :deep(.el-table) { max-height: 380px; }
 :deep(.el-table__body-wrapper) { overflow-y: auto; max-height: 330px; }
 :deep(.nowrap-cell .cell) { white-space: nowrap; }
+:deep(.el-table .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .id-badge {
   white-space: nowrap; display: inline-block; background: rgba(30, 90, 168, 0.1); color: #1E5AA8; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.85rem; font-weight: 500; }
 .type-tag { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.8rem; font-weight: 500; }

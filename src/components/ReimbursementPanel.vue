@@ -105,26 +105,22 @@
             {{ extractRealName(row.applicant) }}
           </template>
         </el-table-column>
-        <el-table-column prop="reimburseType" label="报销类型">
+        <el-table-column prop="reimburseType" label="报销类型" min-width="90" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="type-tag" :class="getReimburseTypeClass(row.reimburseType)">
               {{ row.reimburseType }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column prop="amount" label="合计金额">
+        <el-table-column prop="amount" label="合计金额" min-width="105" class-name="nowrap-cell">
           <template #default="{ row }">
             <span class="amount-badge">¥{{ row.amount }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="reimburseDate" label="报销日期" width="120"></el-table-column>
-        <el-table-column prop="status" label="审批状态" width="120">
+        <el-table-column prop="reimburseDate" label="报销日期" width="120" class-name="nowrap-cell"></el-table-column>
+        <el-table-column prop="status" label="审批状态" width="160" class-name="nowrap-cell">
           <template #default="{ row }">
-            <span :class="['status-tag', getStatusClass(row.status)]">
-              <span class="status-dot"></span>
-              {{ getStatusText(row.status) }}
-              <span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span>
-            </span>
+            <ApprovalStatusCell :status="row.status" :result="row.result" />
           </template>
         </el-table-column>
         <el-table-column label="补录" width="80">
@@ -134,7 +130,7 @@
         </el-table-column>
         <el-table-column label="审批人" width="100">
           <template #default="{ row }">
-            {{ row.approver || '-' }}
+            {{ displayApproverName(row.approver) }}
           </template>
         </el-table-column>
         <el-table-column label="处理状态" width="100" v-if="reimbursementSubTab === 'received'">
@@ -144,7 +140,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" min-width="180" fixed="right">
           <template #default="{ row }">
             <div class="action-group">
               <el-button v-if="canApprove(row)" size="small" @click="handleApprove(row)" class="op-fill-primary">
@@ -183,7 +179,7 @@
       <div class="record-card" v-for="row in filteredReimbursementRecords" :key="row.id">
         <div class="card-header">
           <span class="card-id">#{{ row.application_code || row.seqNo || row.id }}</span>
-          <span :class="['card-status', getStatusClass(row.status)]">{{ getStatusText(row.status) }}<span v-if="row.result && row.result.includes(':') && row.status === '审批中'" class="intermediate-result">({{ row.result }})</span></span>
+          <ApprovalStatusCell :status="row.status" :result="row.result" />
         </div>
         <div class="card-body">
           <div class="card-row">
@@ -343,13 +339,14 @@
                 </el-col>
               </el-row>
               <el-row :gutter="24" v-if="segment.durationType === 'custom'">
-                <el-col :span="12">
-                  <el-form-item label="最后半天">
-                    <el-radio-group v-model="segment.endHalfPeriod" @change="calcReimbursementSegmentDays(segment)">
-                      <el-radio label="">整天结束</el-radio>
-                      <el-radio label="上午">最后半天（上午）</el-radio>
-                      <el-radio label="下午">最后半天（下午）</el-radio>
-                    </el-radio-group>
+                <el-col :span="24">
+                  <el-form-item label="半天日期">
+                    <HalfDayDateSelector
+                      v-model="segment.halfDayDates"
+                      :start-date="toISODate(segment.departureDate)"
+                      :end-date="toISODate(segment.arrivalDate)"
+                      @change="calcReimbursementSegmentDays(segment)"
+                    />
                   </el-form-item>
                 </el-col>
               </el-row>
@@ -466,6 +463,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { isFinanceDirector, isTopManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { WARM_COPY, softenValidation } from '../utils/warmUi'
@@ -492,6 +490,10 @@ import {
   REIMBURSEMENT_FEE_TYPE_GROUPS,
   REIMBURSEMENT_OTHER_FEE_TYPE
 } from '../utils/oaWorkflowUtils'
+import ApprovalStatusCell from './ApprovalStatusCell.vue'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
+import HalfDayDateSelector from './HalfDayDateSelector.vue'
+import { calcDaysWithHalf, lastHalfPeriod, toISODate } from '../utils/halfDayDates'
 
 const props = defineProps<{
   isAdmin: boolean
@@ -530,7 +532,7 @@ const createReimbursementSegment = () => ({
   departureLocation: '',
   durationType: 'fullDay',
   halfDayPeriod: '',
-  endHalfPeriod: '',
+  halfDayDates: [] as any[],
   arrivalDate: '',
   arrivalLocation: '',
   transport: '',
@@ -572,17 +574,13 @@ const calcReimbursementSegmentDays = (segment: any) => {
     segment.arrivalDate = segment.departureDate
     segment.days = segment.departureDate ? 1 : 0
   } else if (segment.departureDate && segment.arrivalDate) {
-    const start = new Date(segment.departureDate)
-    const end = new Date(segment.arrivalDate)
-    let days = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
-    // 自定义时段支持"X天半"：最后半天扣 0.5 天
-    if (segment.endHalfPeriod) days -= 0.5
-    segment.days = days > 0 ? days : 0
+    segment.days = calcDaysWithHalf(toISODate(segment.departureDate), toISODate(segment.arrivalDate), segment.halfDayDates)
   } else {
     segment.days = 0
   }
   if (segment.durationType !== 'halfDay') segment.halfDayPeriod = ''
-  if (segment.durationType !== 'custom') segment.endHalfPeriod = ''
+  if (segment.durationType !== 'custom') segment.halfDayDates = []
+  if (segment.durationType === 'custom') segment.halfDayPeriod = lastHalfPeriod(segment.halfDayDates)
   segment.allowanceAmount = Math.round(segment.days * (Number(segment.allowanceStandard) || 0) * 100) / 100
 }
 
@@ -611,15 +609,16 @@ const reimbursementTotalAmountText = computed(() => reimbursementTotalAmount.val
 const reimbursementRules = {
   reimburseType: [{ required: true, message: '请选择报销类型', trigger: 'change' }],
   reimburseDate: [{ required: true, message: '请选择报销日期', trigger: 'change' }],
-  reason: [{ required: true, message: '请输入报销事由', trigger: 'blur' }],
+  reason: [{ required: true, message: '请输入报销事由', trigger: ['blur', 'change'] }, cnTextRule('报销事由', { max: 500 })],
   detail: {
     directAmount: [
+      amountRule('报销金额', { min: 0 }),
       {
         validator: (_rule: any, value: any, cb: any) => {
           if (!isTravelReimbursement.value && !(Number(value) > 0)) cb(new Error('请输入报销金额'))
           else cb()
         },
-        trigger: 'blur'
+        trigger: ['blur', 'change']
       }
     ]
   }
@@ -632,10 +631,21 @@ const currentUsername = computed(() => {
   return localStorage.getItem('username') || '当前用户'
 })
 
-const isLiZhiXin = computed(() => extractRealName(currentUsername.value) === '李智鑫')
+// 审批人显示：兼容历史脏数据把 approver 存成员工数字 id，按 id 反查姓名
+const displayApproverName = (approver: any): string => {
+  const raw = String(approver ?? '').trim()
+  if (!raw) return '-'
+  if (/^\d+$/.test(raw)) {
+    const emp = props.allEmployees.find((e: any) => String(e.id) === raw)
+    return emp ? extractRealName(emp.name) : raw
+  }
+  return extractRealName(raw)
+}
+
+const isLiZhiXin = computed(() => isTopManager())
 
 // 导出按钮仅张海琼可见（财务总监负责导出 OA 办公各类申请表）
-const canExport = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const canExport = computed(() => isFinanceDirector())
 
 const reimbursementApplicants = computed(() => {
   const applicants = new Set(
@@ -687,7 +697,7 @@ const isItemDistributedToMe = (item: any, type: string) =>
 const isMyReimbursementApplication = (r: any) => extractRealName(r.applicant) === extractRealName(currentUsername.value)
 
 // 张海琼收到的下发统一下沉到「下发管理」页，她的「我收到的」只保留需要自己审批的
-const isZhangUser = computed(() => extractRealName(currentUsername.value) === '张海琼')
+const isZhangUser = computed(() => isFinanceDirector())
 
 const isReceivedReimbursement = (r: any) => {
   const me = extractRealName(currentUsername.value)
@@ -928,7 +938,7 @@ const withdrawReimbursementAction = async (row: any) => {
     const response = await withdrawReimbursement(row.id)
     if (response?.success) { ElMessage.success(WARM_COPY.withdrawOk); await fetchData() }
     else { ElMessage.error(response?.message || '撤回失败') }
-  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error('撤回失败') } }
+  } catch (error: any) { if (error !== 'cancel' && error?.type !== 'cancel') { console.error('撤回失败:', error); ElMessage.error(error?.response?.data?.message || error?.message || '撤回失败') } }
 }
 
 const returnReimbursementAction = async (row: any) => {
@@ -986,6 +996,7 @@ const printRow = (row) => {
 }
 
 const reimbursementBadgePayload = computed(() => ({
+  appliedBadge: appliedReimbursementCount.value.pending,
   appliedTotal: appliedReimbursementCount.value.total,
   appliedReturned: appliedReimbursementCount.value.returned,
   receivedTotal: receivedReimbursementCount.value.total,
@@ -1055,6 +1066,7 @@ defineExpose({ fetchData })
   max-height: 330px;
 }
 :deep(.nowrap-cell .cell) { white-space: nowrap; }
+:deep(.el-table .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .id-badge {
   white-space: nowrap; display: inline-block;
   background: rgba(30, 90, 168, 0.1);

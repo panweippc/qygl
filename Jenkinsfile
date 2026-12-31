@@ -116,6 +116,18 @@ pipeline {
       }
     }
 
+    // 阶段2.5：依赖安全审计门禁（方案A，等保整改）
+    // 调用 scripts/security-audit.js --gate：存在 critical/high 生产依赖漏洞时退出码 2 -> bat 非零令本阶段失败并阻断后续部署；
+    // 中低危或网络不可用降级为告警（退出码 0）不阻断。报告落盘 logs/security-audit-report.json。
+    // 位置刻意放在停 Nginx/构建/重启之前：一旦阻断，部署机保持原状，不留半部署状态。
+    stage('Dependency Audit') {
+      when { expression { return !skipDeploy } }
+      steps {
+        echo '=== 阶段2.5: 依赖安全审计门禁 (node scripts/security-audit.js --gate) ==='
+        dir("${PROJECT_DIR}") { bat 'node scripts/security-audit.js --gate' }
+      }
+    }
+
     // 阶段3：停止 Nginx（必须在构建前，否则 nginx 占用 dist/index.html 导致 EPERM 写失败）
     stage('Stop Nginx') {
       when { expression { return !skipDeploy } }
@@ -298,6 +310,18 @@ pipeline {
         echo '=== 阶段7.5: 确保 PM2 进程齐全（缺失则重建，已存在则跳过）==='
         dir("${PROJECT_DIR}") {
           bat 'node scripts/ensure-pm2-processes.js'
+        }
+      }
+    }
+
+    // 阶段7.6：确保 Windows 防火墙动态封禁守护进程在线（方案A，替代 Linux fail2ban）
+    // 每次构建（含无新提交轮询）都执行：qygl-fail2ban 在线则略过，未运行/异常则拉起；
+    // 实际启动逻辑集中在 scripts/ensure-windows-fail2ban.js（全 ASCII，规避 GBK 解码）。
+    stage('Ensure Windows Fail2Ban') {
+      steps {
+        echo '=== 阶段7.6: 确保 Windows Fail2Ban 守护进程在线（运行则略过，未运行则拉起）==='
+        dir("${PROJECT_DIR}") {
+          bat 'node scripts/ensure-windows-fail2ban.js'
         }
       }
     }

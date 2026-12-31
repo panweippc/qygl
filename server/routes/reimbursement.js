@@ -6,10 +6,10 @@ import { resubmitApplication } from '../utils/resubmitHelper.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { nextApplicationCode } from '../utils/applicationCode.js';
+import { check, firstError } from '../utils/validate.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
-
-// ---- 报销/招待费数据访问控制：申请人本人 + 财务/总经理 可见 ----
-const FINANCE_ROLES = ['财务总监', '财务经理', '总经理', '系统管理员'];
+import { hasCapability } from '../utils/roleCapabilities.js';
+import { normalizeApproverName, normalizePersonName } from '../utils/approverName.js';
 
 // 获取当前登录用户真实姓名（处理 emp_姓名_id 前缀）
 const getRealName = (req) => {
@@ -35,7 +35,7 @@ const isFinanceManager = async (req) => {
     if (emp.length === 0) return false;
     const roleName = emp[0].roleName || '';
     const position = String(emp[0].position || '');
-    if (FINANCE_ROLES.includes(roleName) || /总经理/.test(position)) return true;
+    if (hasCapability('manageFinance', roleName, name, position)) return true;
     return false;
   } catch (e) {
     return false;
@@ -47,12 +47,18 @@ router.get('/reimbursements', async (req, res) => {
   try {
     const { pool } = req.app.locals;
     const isManager = await isFinanceManager(req);
-    if (isManager) {
-      const [reimbursements] = await pool.execute('SELECT * FROM reimbursements WHERE is_deleted = 0 OR is_deleted IS NULL ORDER BY createdAt DESC');
-      return res.json({ success: true, data: reimbursements });
-    }
     const name = getRealName(req);
-    const [reimbursements] = await pool.execute('SELECT * FROM reimbursements WHERE applicant = ? AND (is_deleted = 0 OR is_deleted IS NULL) ORDER BY createdAt DESC', [name]);
+    // 兼容历史脏数据：approver 存成员工数字 id 时也视为指派给自己审批
+    const [empRows] = await pool.execute('SELECT id FROM employees WHERE name = ?', [name]);
+    const empId = empRows?.[0]?.id != null ? String(empRows[0].id) : '';
+    // 非财务/管理角色：申请人本人 + 指派给自己审批的单据均可查看（待我审批能在审批中心看到并审批）
+    const [reimbursements] = isManager
+      ? await pool.execute('SELECT * FROM reimbursements WHERE is_deleted = 0 OR is_deleted IS NULL ORDER BY createdAt DESC')
+      : await pool.execute('SELECT * FROM reimbursements WHERE (applicant = ? OR approver = ? OR approver = ?) AND (is_deleted = 0 OR is_deleted IS NULL) ORDER BY createdAt DESC', [name, name, empId]);
+    // 兼容历史脏数据：approver 存成员工数字 id 时按 employees.id 还原姓名回显
+    for (const r of reimbursements) {
+      if (r.approver) r.approver = await normalizeApproverName(pool, r.approver);
+    }
     res.json({ success: true, data: reimbursements });
   } catch (error) {
     console.error('获取报销记录失败:', error);
@@ -70,9 +76,13 @@ router.get('/reimbursements/:id', async (req, res) => {
     }
     const isManager = await isFinanceManager(req);
     const name = getRealName(req);
-    if (!isManager && records[0].applicant !== name) {
+    const approverName = records[0].approver ? await normalizeApproverName(pool, records[0].approver) : '';
+    const isApplicant = records[0].applicant === name;
+    const isApprover = approverName === name;
+    if (!isManager && !isApplicant && !isApprover) {
       return res.status(403).json({ success: false, message: '无权限查看该报销记录' });
     }
+    if (records[0].approver) records[0].approver = approverName;
     res.json({ success: true, data: records[0] });
   } catch (error) {
     console.error('获取报销记录详情失败:', error);
@@ -89,7 +99,8 @@ router.post('/reimbursements/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM reimbursements WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '报销记录不存在' });
-    if (rec.applicant !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.applicant);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }
@@ -158,9 +169,15 @@ router.post('/reimbursements', async (req, res) => {
   if (!applicant) {
     return res.status(401).json({ success: false, message: '未登录' });
   }
-  if (!reimburseType || !amount) {
-    return res.status(400).json({ success: false, message: '报销类型和金额不能为空' });
-  }
+if (!reimburseType || !amount) {
+return res.status(400).json({ success: false, message: '报销类型和金额不能为空' });
+}
+const vErr = firstError(
+check.amount(amount, '报销金额', { required: true, min: 0 }),
+check.cnText(reason, '报销事由', { required: false, min: 2, max: 500 }),
+check.cnText(supplementaryReason, '补录说明', { required: false, min: 2, max: 500 })
+);
+if (vErr) return res.status(400).json({ success: false, message: vErr });
   // 事后补录：开启时补录说明必填，保证审计可追溯
   const supp = isSupplementary === true || isSupplementary === 1 || isSupplementary === '1';
   if (supp && !supplementaryReason) {
@@ -170,16 +187,18 @@ router.post('/reimbursements', async (req, res) => {
     const { pool } = req.app.locals;
     const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
     const applicationCode = await nextApplicationCode(pool, 'reimbursement');
+    // 审批人若为员工数字 id，转成姓名落库，避免列表/详情显示数字
+    const approverName = await normalizeApproverName(pool, approver);
     const [ins] = await pool.execute(
       'INSERT INTO reimbursements (application_code, applicant, reimburseType, amount, reimburseDate, reason, approver, attachments, detail, is_supplementary, supplementary_reason, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [applicationCode, applicant, reimburseType, amount, reimburseDate, reason, approver, attachments || null, detail ? JSON.stringify(detail) : null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
+      [applicationCode, applicant, reimburseType, amount, reimburseDate, reason, approverName, attachments || null, detail ? JSON.stringify(detail) : null, supp ? 1 : 0, supplementaryReason || null, '审批中', now]
     );
 
     await createNotification(pool, {
-      userId: approver, title: '报销审批提醒', content: `${applicant} 提交了${amount}元的${reimburseType}报销申请，请审批`, type: 'approval',
+      userId: approverName, title: '报销审批提醒', content: `${applicant} 提交了${amount}元的${reimburseType}报销申请，请审批`, type: 'approval',
     });
-    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'reimbursement', targetName: `${reimburseType}报销(${amount}元)`, detail: `提交给${approver}审批`, afterValue: { 申请人: applicant, 报销类型: reimburseType, 金额: amount, 报销日期: reimburseDate, 审批人: approver, 状态: '审批中' } });
-    await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approver || '' });
+    await createOperationLog(pool, { username: applicant, action: 'submit', module: 'reimbursement', targetName: `${reimburseType}报销(${amount}元)`, detail: `提交给${approverName}审批`, afterValue: { 申请人: applicant, 报销类型: reimburseType, 金额: amount, 报销日期: reimburseDate, 审批人: approverName, 状态: '审批中' } });
+    await appendApprovalLog(pool, { applicationType: 'reimbursement', applicationId: ins.insertId, actor: applicant, actorRole: '申请人', action: 'submit', fromStatus: '', toStatus: '审批中', targetUser: approverName || '' });
 
     res.json({ success: true, message: '报销申请提交成功', data: { id: ins.insertId, applicationCode } });
   } catch (error) {
@@ -327,7 +346,7 @@ router.post('/reimbursements/:id/resubmit', async (req, res) => {
     if (r.code !== 200) return res.status(r.code).json({ success: false, message: r.message });
     if (req.body.approver) {
       await createNotification(pool, {
-        userId: req.body.approver,
+        userId: await normalizeApproverName(pool, req.body.approver),
         title: '审批提醒',
         content: `${operator} 重新提交了一份报销申请，请审批`,
         type: 'approval'

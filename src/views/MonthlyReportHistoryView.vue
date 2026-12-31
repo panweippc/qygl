@@ -25,9 +25,9 @@
           历史月报详情
         </h2>
 
-        <!-- 月份选择 -->
-        <div class="month-selector">
-          <el-select v-model="selectedMonth" placeholder="选择月份" class="month-select">
+        <!-- 筛选区：月份 / 员工 / 月报种类 同行展示 -->
+        <div class="filter-row">
+          <el-select v-model="selectedMonth" placeholder="全部" class="month-select">
             <el-option
               v-for="month in availableMonths"
               :key="month.value"
@@ -35,10 +35,8 @@
               :value="month.value"
             />
           </el-select>
-        </div>
 
-        <!-- 员工选择（管理员、总经理及月报查看白名单可见） -->
-        <div class="employee-selector">
+          <!-- 员工选择（管理员、总经理及月报查看白名单可见） -->
           <el-select v-if="canViewAll" v-model="selectedEmployee" placeholder="选择员工" class="employee-select">
             <el-option label="全部" :value="0" />
             <el-option
@@ -48,6 +46,18 @@
               :value="employee.id"
             />
           </el-select>
+
+          <el-select v-model="selectedReportType" placeholder="月报种类" class="type-select">
+            <el-option label="全部种类" value="" />
+            <el-option
+              v-for="t in REPORT_TYPES"
+              :key="t.value"
+              :label="t.label"
+              :value="t.value"
+            />
+          </el-select>
+
+          <el-button :icon="Refresh" :loading="loading" @click="resetFilters">刷新</el-button>
         </div>
 
         <!-- 月报列表 -->
@@ -147,9 +157,9 @@
           width="600px"
           class="edit-dialog"
         >
-          <el-form :model="editForm" label-position="top">
-            <el-form-item label="月报标题">
-              <el-input v-model="editForm.title" placeholder="请输入标题" />
+          <el-form :model="editForm" :rules="editRules" ref="editFormRef" label-position="top">
+            <el-form-item label="月报标题" prop="title">
+              <el-input v-model="editForm.title" disabled placeholder="标题由报告类型与周期自动生成，不可修改" />
             </el-form-item>
             <el-form-item v-for="sec in editSections" :key="sec.key" :label="sec.label">
               <el-input v-model="editForm[sec.key]" type="textarea" :rows="sec.key === 'summary' || sec.key === 'nextPlan' ? 4 : 3" :placeholder="sec.placeholder" />
@@ -283,10 +293,12 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import { isBusinessCenterManager } from '../utils/userCapabilities'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElImage } from 'element-plus'
-import { Plus, Delete, Document, Download, View } from '@element-plus/icons-vue'
+import { Plus, Delete, Document, Download, View, Refresh } from '@element-plus/icons-vue'
 import { useButtonPermission } from '@/composables/usePermission'
+import { cnTextRule } from '../utils/fieldValidators'
 import { getMonthlyReports, getEmployees, updateMonthlyReport, getMonthlyReportLogs } from '../services/api'
 import {
   sectionsFromReport, buildContent, buildPlan, emptySections, nonEmptySections,
@@ -298,6 +310,8 @@ import DOMPurify from 'dompurify'
 const router = useRouter()
 const { hasPerm } = useButtonPermission()
 const editUploadRef = ref<any>(null)
+const editFormRef = ref<any>(null)
+const editRules = { title: [{ required: true, message: '请输入标题', trigger: ['blur', 'change'] }, cnTextRule('标题', { max: 200 })] }
 
 const handleBack = () => {
   // 返回上一�?
@@ -337,6 +351,7 @@ const filteredEmployees = computed(() => employees.value.filter(e => {
 }))
 const reports = ref<Report[]>([])
 const selectedMonth = ref<string>('')
+const selectedReportType = ref<string>('')
 const loading = ref(false)
 
 // 当前用户角色
@@ -372,7 +387,7 @@ const isGeneralManager = computed(() => {
 
 // 方案A：可查看全部月报（仅放宽「读」范围，不影响「提交」与「编辑他人」权限）
 const canViewAll = computed(() => {
-  return isAdmin.value || isGeneralManager.value || localStorageUsername.value === '陈东'
+  return isAdmin.value || isGeneralManager.value || isBusinessCenterManager()
 })
 
 // 编辑相关状态
@@ -571,6 +586,11 @@ const filteredReports = computed(() => {
     result = result.filter(report => report.date === selectedMonth.value)
     console.log('Filtered reports by month:', result.length)
   }
+
+  // 如果选择了月报种类，按种类过滤
+  if (selectedReportType.value) {
+    result = result.filter(report => normalizeReportType(report.reportType) === selectedReportType.value)
+  }
   
   console.log('Final filtered reports:', result.length)
   return result
@@ -650,7 +670,7 @@ const loadReports = async () => {
           date: date,
           files: report.files || [],
           plan: report.plan || '', // 使用API返回的plan字段
-          sections: nonEmptySections(sectionsFromReport(report.content, report.plan))
+          sections: nonEmptySections(sectionsFromReport(report.content, report.plan), normalizeReportType(report.reportType))
         }
       }).filter(report => {
         const reportDate = new Date(report.createdAt)
@@ -665,6 +685,14 @@ const loadReports = async () => {
   } finally {
     loading.value = false
   }
+}
+
+// 刷新：清空全部筛选条件（月份/员工/种类归「全部」）并重新加载
+const resetFilters = async () => {
+  selectedMonth.value = ''
+  selectedEmployee.value = 0
+  selectedReportType.value = ''
+  await loadReports()
 }
 
 // 编辑月报
@@ -843,6 +871,10 @@ const previewFile = async (file: any) => {
 
 // 保存编辑
 const saveEdit = async () => {
+  if (editFormRef.value) {
+    const ok = await editFormRef.value.validate().then(() => true).catch(() => false)
+    if (!ok) return
+  }
   loading.value = true
   try {
     // 将新增的文件（有raw属性的）上传到服务器
@@ -1086,15 +1118,19 @@ onMounted(async () => {
   text-shadow: 0 0 10px rgba(30, 90, 168, 0.3);
 }
 
-/* 月份选择 */
-.month-selector,
-.employee-selector {
+/* 筛选区：月份 / 员工 / 月报种类 同行展示 */
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
   margin-bottom: 1rem;
 }
 
 .month-select,
-.employee-select {
-  width: 200px;
+.employee-select,
+.type-select {
+  width: 180px;
 }
 
 /* 历史周报 */

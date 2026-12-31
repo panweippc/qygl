@@ -255,7 +255,7 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
     const uploaderId = req.body.uploaderId ? parseInt(req.body.uploaderId) : null;
     // 上传人姓名：前端随当前登录用户自动带出（用户不手动选择），缺省回退到操作人
     const uploaderName = req.body.uploaderName || getOperator(req) || null;
-    const now = new Date().toISOString().replace('T', ' ').replace('Z', '');
+    const now = FMT_TIME(new Date());
 
     const fileList = [];
     // 逐条记录被拒原因：此前静默 continue，前端只看到「上传文件失败」却不知道哪个文件、为什么
@@ -361,7 +361,12 @@ router.post('/upload', upload.array('file', 10), async (req, res) => {
 // 分片临时目录；会话 24 小时过期，init 时顺带清理过期会话与临时片
 const CHUNK_TEMP = path.join(UPLOAD_ROOT, 'temp', 'chunks');
 const CHUNK_TTL_HOURS = 24;
-const FMT_TIME = (d) => new Date(d).toISOString().replace('T', ' ').slice(0, 19);
+// 本地时间格式化（与 MySQL NOW() / audit.js nowStr 口径一致，避免 toISOString 落 UTC 少 8 小时）
+const FMT_TIME = (d) => {
+  const x = new Date(d);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())} ${p(x.getHours())}:${p(x.getMinutes())}:${p(x.getSeconds())}`;
+};
 const buildFileUrl = (key) => '/uploads/' + String(key).split('/').map(encodeURIComponent).join('/');
 const sessionKeyOf = (digest, name, size, biz) =>
   crypto.createHash('md5').update(`${digest}|${name}|${size}|${biz}`).digest('hex');

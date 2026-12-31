@@ -7,7 +7,7 @@ import 'dotenv/config';
 let JWT_SECRET = process.env.JWT_SECRET;
 // 密钥轮换：可选的上一个密钥，用于在轮换后仍能验证旧 token（无感轮换）
 const JWT_SECRET_PREVIOUS = process.env.JWT_SECRET_PREVIOUS || null;
-const JWT_EXPIRES = process.env.JWT_EXPIRES || '12h';
+const JWT_EXPIRES = process.env.JWT_EXPIRES || '24h';
 
 if (!JWT_SECRET) {
   // 生产环境必须配置 JWT_SECRET；仅开发环境允许使用随机生成的临时密钥并打印警告

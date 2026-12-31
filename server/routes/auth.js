@@ -6,6 +6,7 @@ const router = express.Router();
 import { createOperationLog } from '../utils/audit.js';
 import { signToken, isHashed, hashPassword, verifyPassword } from '../utils/security.js';
 import { writeSecurityAlert, notifyAdmins } from '../utils/security-alert.js';
+import { evaluatePasswordAge, PASSWORD_WARN_DAYS, PASSWORD_MAX_AGE_DAYS } from '../utils/passwordPolicy.js';
 
 // 登录接口 IP 级限流（防同一 IP 爆破不同账号）
 const loginLimiter = rateLimit({
@@ -411,7 +412,12 @@ router.post('/login', loginLimiter, async (req, res) => {
     const tokenUsername = employeeName || user.username;
     const token = signToken({ id: user.id, username: tokenUsername, roleName: roleName || '', password: user.password, tokenVersion: user.tokenVersion });
     const { password: _pw, ...userSafe } = user;
-    res.json({ success: true, user: { ...userSafe, username: tokenUsername, name: employeeName || user.username, permissions, department, position, roleName, avatar, buttonPermissions }, token });
+    // 首次登录强制改密标记（新账号/管理员重置密码后置 1；存量账号默认 0 不受影响）
+    const mustChangePassword = Number(user.must_change_password || 0) === 1;
+    // 等保口令有效期：到期前 5 天提醒，到期强制改密（存量账号 password_changed_at 为 NULL 视为不过期）
+    const passwordStatus = evaluatePasswordAge(user.password_changed_at);
+    const forceChangePassword = mustChangePassword || passwordStatus.expired;
+    res.json({ success: true, user: { ...userSafe, username: tokenUsername, name: employeeName || user.username, permissions, department, position, roleName, avatar, buttonPermissions, mustChangePassword: forceChangePassword, passwordStatus: { ...passwordStatus, warnDays: PASSWORD_WARN_DAYS, maxAgeDays: PASSWORD_MAX_AGE_DAYS } }, mustChangePassword: forceChangePassword, passwordStatus: { ...passwordStatus, warnDays: PASSWORD_WARN_DAYS, maxAgeDays: PASSWORD_MAX_AGE_DAYS }, token });
   } catch (error) {
     console.error('登录失败:', error);
     res.status(500).json({ success: false, message: '登录失败' });
@@ -470,7 +476,7 @@ router.post('/auth/refresh', async (req, res) => {
       roleName = roleRows.length > 0 ? roleRows[0].name : '';
     }
     const newToken = signToken({ id: user.id, username, roleName: roleName || '', password: user.password, tokenVersion: user.tokenVersion });
-    res.json({ success: true, token: newToken, expiresIn: 12 * 60 * 60, message: 'token 已刷新' });
+    res.json({ success: true, token: newToken, expiresIn: 24 * 60 * 60, message: 'token 已刷新' });
   } catch (error) {
     console.error('刷新 token 失败:', error);
     res.status(500).json({ success: false, message: '刷新 token 失败' });

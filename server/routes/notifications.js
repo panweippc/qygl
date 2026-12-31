@@ -1,5 +1,6 @@
 import express from 'express';
 import { createOperationLog, getOperator, getRecordBefore } from '../utils/audit.js';
+import { parsePagination } from '../utils/pagination.js';
 const router = express.Router();
 
 function escapeId(val) {
@@ -12,8 +13,7 @@ router.get('/notifications', async (req, res) => {
   const { userId, page = 1, pageSize = 20, unreadOnly } = req.query;
   if (!userId) return res.fail('缺少用户ID');
   try {
-    const offset = escapeId((parseInt(page) - 1) * parseInt(pageSize));
-    const limit = escapeId(parseInt(pageSize));
+const { page: pg, pageSize: limit, offset } = parsePagination(req.query, { defaultSize: 20 });
     const unreadFilter = unreadOnly === '1' ? 'AND n.isRead = 0' : '';
     const [list] = await pool.query(
       `SELECT n.*, dr.applicationType AS applicationType FROM notifications n LEFT JOIN distributed_records dr ON n.relatedType = 'distributed' AND dr.id = n.relatedId WHERE n.userId = ? ${unreadFilter} ORDER BY n.createdAt DESC LIMIT ${limit} OFFSET ${offset}`,
@@ -23,7 +23,7 @@ router.get('/notifications', async (req, res) => {
       ? 'SELECT COUNT(*) as total FROM notifications WHERE userId = ? AND isRead = 0'
       : 'SELECT COUNT(*) as total FROM notifications WHERE userId = ?';
     const [[{ total }]] = await pool.query(totalSql, [userId]);
-    res.success({ list, total, page: parseInt(page), pageSize: limit });
+    res.success({ list, total, page: pg, pageSize: limit });
   } catch (error) {
     console.error('获取通知失败:', error);
     res.fail('获取通知失败');

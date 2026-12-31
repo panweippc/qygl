@@ -8,6 +8,7 @@
  * 未配置时静默跳过（不影响主流程）。
  */
 import dotenv from 'dotenv';
+import { assertOutbound } from './outboundGuard.js';
 
 dotenv.config();
 
@@ -27,8 +28,9 @@ function detectType(url) {
  * @param {Object} msg { title, content, level }
  */
 export async function pushWebhook({ title = '安全告警', content = '', level = 'WARN' }) {
-  if (!WEBHOOK_URL) return false;
-  const type = detectType(WEBHOOK_URL);
+if (!WEBHOOK_URL) return false;
+if (!assertOutbound(WEBHOOK_URL, '告警Webhook地址')) return false;
+const type = detectType(WEBHOOK_URL);
   if (!type) return false;
 
   const text = `【${level}】${title}\n${content}`;

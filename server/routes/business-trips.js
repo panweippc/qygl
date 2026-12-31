@@ -7,8 +7,10 @@ import { getRealName } from '../utils/identity.js';
 import { appendReturnHistory } from '../utils/returnHistory.js';
 import { appendApprovalLog } from '../utils/approvalLog.js';
 import { isBuiltinAdmin } from '../middleware/auth.js';
+import { hasCapability } from '../utils/roleCapabilities.js';
+import { normalizePersonName } from '../utils/approverName.js';
 
-// 仅当前审批人或管理角色可操作（退回/软删判断用）
+// 仅当前审批人或管理角色可操作（退回/软删判断用，统一走角色能力判定）
 const isManagerUser = async (req) => {
   try {
     const { pool } = req.app.locals;
@@ -17,10 +19,7 @@ const isManagerUser = async (req) => {
     if (isBuiltinAdmin(name)) return true;
     const [emp] = await pool.execute('SELECT e.position, r.name AS roleName FROM employees e LEFT JOIN roles r ON e.roleId = r.id WHERE e.name = ?', [name]);
     if (emp.length === 0) return false;
-    const roleName = emp[0].roleName || '';
-    const position = String(emp[0].position || '');
-    if (['系统管理员', '总经理', '业务中心经理', '技术部经理'].includes(roleName) || /总经理/.test(position)) return true;
-    return false;
+    return hasCapability('viewAllBusinessTrip', emp[0].roleName || '', name, String(emp[0].position || ''));
   } catch (e) { return false; }
 };
 
@@ -41,7 +40,8 @@ router.post('/business-trips/:id/withdraw', async (req, res) => {
     if (!operator) return res.status(401).json({ success: false, message: '未登录' });
     const [[rec]] = await pool.query('SELECT * FROM business_trip_applications WHERE id = ?', [id]);
     if (!rec) return res.status(404).json({ success: false, message: '出差申请不存在' });
-    if (rec.applicant_name !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
+    const applicantName = await normalizePersonName(pool, rec.applicant_name);
+    if (applicantName !== operator) return res.status(403).json({ success: false, message: '仅申请人本人可撤回' });
     if (!['待审批', '审批中', 'pending', '待审核'].includes(rec.status)) {
       return res.status(400).json({ success: false, message: '当前状态不可撤回' });
     }

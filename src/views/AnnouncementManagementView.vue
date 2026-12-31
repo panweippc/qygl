@@ -200,6 +200,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { extractRealName } from '../utils/oaWorkflowUtils'
 import PageHeaderBar from '../components/PageHeaderBar.vue'
 import AnnouncementReadsPanel from '../components/AnnouncementReadsPanel.vue'
+import { cnTextRule, cnNameRule, mobileRule, amountRule, codeRule } from '../utils/fieldValidators'
 
 const route = useRoute()
 const CATEGORIES = ['公司公告', '人事通知', '行政通知', '制度规范', '活动资讯']
@@ -243,7 +244,7 @@ const filter = ref({ keyword: '', status: '', category: '' })
 const emptyForm = () => ({ id: null as number | null, title: '', content: '', category: '公司公告', priority: '普通', status: '已发布', is_top: false, publish_at: '', attachments: [] as any[] })
 const form = ref<any>(emptyForm())
 // 标题校验规则（中文提示，失焦触发；避免 el-form-item 裸 required 产生英文「is required」报错）
-const formRules = { title: [{ required: true, message: '请填写公告标题', trigger: 'blur' }] }
+const formRules = { title: [{ required: true, message: '请填写公告标题', trigger: ['blur', 'change'] }, cnTextRule('公告标题', { max: 200 })] }
 
 /** 级别 → el-tag 类型（el-tag 无 primary，普通用默认蓝色） */
 function levelTag(p?: string) {
